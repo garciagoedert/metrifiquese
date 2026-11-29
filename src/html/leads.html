@@ -140,40 +140,22 @@
         <!-- Page Control Bar -->
         <div class="card shadow-sm border-0 mb-4">
           <div class="card-body p-4">
-            <h1 class="h4 fw-bold mb-3 text-dark d-flex align-items-center gap-2">
-              Base de Leads &amp; Contatos
-              <span id="total-leads-count" class="badge bg-light-primary text-primary fs-2">0</span>
-            </h1>
-            <div class="row g-3 align-items-center justify-content-between">
-              <div class="col-md-5">
-                <label for="search-leads-input" class="visually-hidden">Buscar contatos por nome, e-mail ou empresa</label>
-                <div class="input-group">
-                  <span class="input-group-text bg-white border-end-0"><i class="ti ti-search text-muted" aria-hidden="true"></i></span>
-                  <input type="search" id="search-leads-input" class="form-control border-start-0 ps-0" placeholder="Buscar por nome, email ou empresa..." enterkeyhint="search">
-                </div>
+            <div class="d-flex align-items-center justify-content-between flex-wrap gap-3 mb-3">
+              <div>
+                <h1 class="h4 fw-bold mb-1 text-dark d-flex align-items-center gap-2">
+                  Base de Leads &amp; Contatos
+                  <span id="total-leads-count" class="badge bg-light-primary text-primary fs-2">0</span>
+                </h1>
+                <p class="text-muted fs-2 mb-0" id="leads-scope-subtitle">Gerencie seus contatos, origens, responsáveis e histórico de ações.</p>
               </div>
-
-              <div class="col-md-3 col-lg-4">
-                <label for="filter-stage-select" class="visually-hidden">Filtrar por estágio de vida</label>
-                <select id="filter-stage-select" class="form-select">
-                  <option value="all">Todos os Estágios de Vida</option>
-                  <option value="lead">Lead</option>
-                  <option value="mql">MQL (Marketing Qualified)</option>
-                  <option value="sql">SQL (Sales Qualified)</option>
-                  <option value="opportunity">Oportunidade</option>
-                  <option value="customer">Cliente</option>
-                  <option value="lost">Perdido</option>
-                </select>
-              </div>
-
-              <div class="col-md-4 col-lg-3 text-end d-flex gap-2 justify-content-end flex-wrap">
-                <button type="button" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1 fw-bold" onclick="window.leadsManager && window.leadsManager.exportCSV()" title="Exportar lista de contatos como CSV" aria-label="Exportar lista de contatos como CSV">
+              <div class="d-flex gap-2 justify-content-end flex-wrap">
+                <button type="button" id="export-leads-btn" class="btn btn-outline-secondary d-inline-flex align-items-center gap-1 fw-bold" onclick="window.leadsManager && window.leadsManager.exportCSV()" title="Exportar lista de contatos como CSV" aria-label="Exportar lista de contatos como CSV">
                   <i class="ti ti-download fs-5" aria-hidden="true"></i>
-                  <span class="d-none d-xl-inline">Exportar</span>
+                  <span class="d-none d-md-inline">Exportar CSV</span>
                 </button>
                 <button type="button" class="btn btn-outline-primary d-inline-flex align-items-center gap-1 fw-bold" data-bs-toggle="modal" data-bs-target="#importCSVModal" aria-label="Importar contatos via CSV">
                   <i class="ti ti-upload fs-5" aria-hidden="true"></i>
-                  <span class="d-none d-xl-inline">Importar CSV</span>
+                  <span class="d-none d-md-inline">Importar CSV</span>
                 </button>
                 <button type="button" class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2 py-2 px-3 fw-bold shadow-sm" data-bs-toggle="modal" data-bs-target="#addLeadModal">
                   <i class="ti ti-user-plus fs-5" aria-hidden="true"></i>
@@ -181,24 +163,80 @@
                 </button>
               </div>
             </div>
+
+            <search aria-label="Filtros da Base de Leads">
+              <div class="row g-2 align-items-center">
+                <div class="col-12 col-md-4 col-lg-3">
+                  <label for="search-leads-input" class="visually-hidden">Buscar contatos por nome, e-mail, empresa ou tag</label>
+                  <div class="input-group">
+                    <span class="input-group-text bg-white border-end-0"><i class="ti ti-search text-muted" aria-hidden="true"></i></span>
+                    <input type="search" id="search-leads-input" name="q" class="form-control border-start-0 ps-0" placeholder="Buscar nome, e-mail, empresa..." enterkeyhint="search" spellcheck="false">
+                  </div>
+                </div>
+
+                <div class="col-6 col-md-4 col-lg-2">
+                  <label for="filter-stage-select" class="visually-hidden">Filtrar por estágio de vida</label>
+                  <select id="filter-stage-select" name="stage" class="form-select">
+                    <option value="all">Todas as Etapas</option>
+                    <option value="lead">Lead</option>
+                    <option value="mql">MQL (Qualificado)</option>
+                    <option value="sql">SQL (Vendas)</option>
+                    <option value="opportunity">Oportunidade</option>
+                    <option value="customer">Cliente</option>
+                    <option value="lost">Perdido</option>
+                  </select>
+                </div>
+
+                <div class="col-6 col-md-4 col-lg-2">
+                  <label for="filter-origin-select" class="visually-hidden">Filtrar por tag de origem</label>
+                  <select id="filter-origin-select" name="origin" class="form-select">
+                    <option value="all">Todas as Origens</option>
+                    <option value="Google Ads">Google Ads</option>
+                    <option value="Indicação">Indicação</option>
+                    <option value="Consulta">Consulta</option>
+                    <option value="Orgânico">Orgânico</option>
+                    <option value="Administração">Administração</option>
+                  </select>
+                </div>
+
+                <div class="col-6 col-md-6 col-lg-3">
+                  <label for="filter-owner-select" class="visually-hidden">Filtrar por responsável</label>
+                  <select id="filter-owner-select" name="owner" class="form-select">
+                    <option value="all">Todos os Responsáveis</option>
+                    <option value="mine">Meus Leads</option>
+                    <option value="unassigned">Sem Responsável (Fila)</option>
+                  </select>
+                </div>
+
+                <div class="col-6 col-md-6 col-lg-2">
+                  <label for="sort-leads-select" class="visually-hidden">Ordenar leads</label>
+                  <select id="sort-leads-select" name="sort" class="form-select">
+                    <option value="entry_desc">Entrada (recentes)</option>
+                    <option value="created_desc">Cadastro (recentes)</option>
+                    <option value="score_desc">Maior Score</option>
+                    <option value="name_asc">Nome (A-Z)</option>
+                  </select>
+                </div>
+              </div>
+            </search>
           </div>
         </div>
 
         <!-- Leads Table Card -->
         <div class="card shadow-sm border-0">
           <div class="card-body p-0">
-            <div class="table-responsive mq-table-wrapper" tabindex="0">
+            <div class="table-responsive mq-table-wrapper" tabindex="0" role="region" aria-labelledby="leads-table-caption">
               <table class="table table-hover align-middle mb-0">
-                <caption class="visually-hidden">Lista de contatos e leads do CRM</caption>
+                <caption id="leads-table-caption" class="visually-hidden">Lista de contatos e leads do CRM</caption>
                 <thead class="bg-light">
                   <tr>
-                    <th scope="col" class="ps-4" style="width: 22%;">Contato</th>
-                    <th scope="col" style="width: 22%;">Empresa &amp; Cargo</th>
-                    <th scope="col" style="width: 13%;">Estágio de Vida</th>
-                    <th scope="col" style="width: 13%;">Lead Score</th>
-                    <th scope="col" style="width: 12%;">Origem</th>
-                    <th scope="col" style="width: 10%;">Tags</th>
-                    <th scope="col" class="text-end pe-4" style="width: 8%; min-width: 140px;">Ações</th>
+                    <th scope="col" class="ps-4" style="width: 21%;">Contato</th>
+                    <th scope="col" style="width: 15%;">Responsável</th>
+                    <th scope="col" style="width: 11%;">Estágio</th>
+                    <th scope="col" style="width: 18%;">Origem &amp; Tags</th>
+                    <th scope="col" style="width: 15%;">Entrada / Cadastro</th>
+                    <th scope="col" style="width: 10%;">Lead Score</th>
+                    <th scope="col" class="text-end pe-4" style="width: 10%; min-width: 150px;">Ações</th>
                   </tr>
                 </thead>
                 <tbody id="leads-table-body">
@@ -214,7 +252,7 @@
 
   <!-- Modal Adicionar Lead -->
   <div class="modal fade" id="addLeadModal" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-lg">
       <div class="modal-content">
         <div class="modal-header">
           <h5 class="modal-title fw-bold"><i class="ti ti-user-plus text-primary me-2" aria-hidden="true"></i> Criar Novo Contato</h5>
@@ -222,53 +260,76 @@
         </div>
         <form id="new-lead-form">
           <div class="modal-body">
-            <div class="mb-3">
-              <label for="lead-name-input" class="form-label">Nome Completo *</label>
-              <input type="text" id="lead-name-input" class="form-control" placeholder="Ex: Carlos Eduardo" required>
-            </div>
-            <div class="mb-3">
-              <label for="lead-email-input" class="form-label">E-mail *</label>
-              <input type="email" id="lead-email-input" class="form-control" placeholder="carlos@empresa.com" required spellcheck="false">
-            </div>
             <div class="row">
               <div class="col-md-6 mb-3">
-                <label for="lead-phone-input" class="form-label">Telefone / WhatsApp</label>
-                <input type="tel" inputmode="tel" autocomplete="tel" id="lead-phone-input" class="form-control" placeholder="(11) 98765-4321">
+                <label for="lead-name-input" class="form-label fw-semibold">Nome Completo *</label>
+                <input type="text" id="lead-name-input" name="name" class="form-control" placeholder="Ex: Carlos Eduardo" required autocomplete="name">
               </div>
               <div class="col-md-6 mb-3">
-                <label for="lead-company-input" class="form-label">Empresa</label>
-                <input type="text" id="lead-company-input" class="form-control" placeholder="Nome da empresa">
+                <label for="lead-email-input" class="form-label fw-semibold">E-mail *</label>
+                <input type="email" id="lead-email-input" name="email" class="form-control" placeholder="carlos@empresa.com" required spellcheck="false" autocomplete="email">
               </div>
             </div>
             <div class="row">
-              <div class="col-md-6 mb-3">
-                <label for="lead-source-input" class="form-label">Origem do Lead</label>
-                <select id="lead-source-input" class="form-select">
+              <div class="col-md-4 mb-3">
+                <label for="lead-phone-input" class="form-label fw-semibold">Telefone / WhatsApp</label>
+                <input type="tel" inputmode="tel" autocomplete="tel" id="lead-phone-input" name="phone" class="form-control" placeholder="(11) 98765-4321">
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="lead-company-input" class="form-label fw-semibold">Empresa</label>
+                <input type="text" id="lead-company-input" name="company" class="form-control" placeholder="Nome da empresa">
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="lead-job-title-input" class="form-label fw-semibold">Cargo / Área</label>
+                <input type="text" id="lead-job-title-input" name="job_title" class="form-control" placeholder="Ex: Sócio / Direito Civil">
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-md-4 mb-3">
+                <label for="lead-source-input" class="form-label fw-semibold">Origem (Tag Principal) *</label>
+                <select id="lead-source-input" name="source" class="form-select">
                   <option value="Google Ads">Google Ads</option>
-                  <option value="Facebook Ads">Facebook Ads</option>
-                  <option value="Orgânico">Orgânico / Busca</option>
                   <option value="Indicação">Indicação</option>
-                  <option value="Outros">Outros</option>
+                  <option value="Consulta">Consulta</option>
+                  <option value="Orgânico" selected>Orgânico</option>
+                  <option value="Administração">Administração</option>
                 </select>
               </div>
-              <div class="col-md-6 mb-3">
-                <label for="lead-score-input" class="form-label">Score Inicial</label>
-                <input type="number" min="0" id="lead-score-input" class="form-control" value="10">
+              <div class="col-md-4 mb-3">
+                <label for="lead-entry-date-input" class="form-label fw-semibold">Data de Entrada *</label>
+                <input type="datetime-local" id="lead-entry-date-input" name="entry_date" class="form-control" aria-describedby="lead-entry-date-help">
+                <small id="lead-entry-date-help" class="text-muted fs-1">Data em que o lead chegou (editável).</small>
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="lead-score-input" class="form-label fw-semibold">Score Inicial</label>
+                <input type="number" min="0" id="lead-score-input" name="score" class="form-control" value="25">
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-md-6 mb-2">
+                <label for="lead-owner-input" class="form-label fw-semibold">Responsável pelo Lead</label>
+                <select id="lead-owner-input" name="assigned_to" class="form-select">
+                  <!-- Preenchido via leads-manager.js -->
+                </select>
+              </div>
+              <div class="col-md-6 mb-2">
+                <label for="lead-tags-input" class="form-label fw-semibold">Tags Adicionais (opcional)</label>
+                <input type="text" id="lead-tags-input" name="extra_tags" class="form-control" placeholder="Ex: Urgente, Contrato, VIP (separar por vírgula)">
               </div>
             </div>
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
-            <button type="submit" class="btn btn-primary">Salvar Contato</button>
+            <button type="submit" class="btn btn-primary fw-bold">Salvar Contato</button>
           </div>
         </form>
       </div>
     </div>
   </div>
 
-  <!-- Modal Editar Lead (substitui prompts sequenciais) -->
+  <!-- Modal Editar Lead -->
   <div class="modal fade" id="editLeadModal" tabindex="-1">
-    <div class="modal-dialog">
+    <div class="modal-dialog modal-lg">
       <div class="modal-content">
         <div class="modal-header">
           <h5 class="modal-title fw-bold"><i class="ti ti-edit text-primary me-2" aria-hidden="true"></i> Editar Dados do Contato</h5>
@@ -277,44 +338,76 @@
         <form id="edit-lead-form">
           <input type="hidden" id="edit-lead-id">
           <div class="modal-body">
-            <div class="mb-3">
-              <label for="edit-lead-name" class="form-label fw-semibold">Nome Completo *</label>
-              <input type="text" id="edit-lead-name" class="form-control" required>
-            </div>
-            <div class="mb-3">
-              <label for="edit-lead-email" class="form-label fw-semibold">E-mail *</label>
-              <input type="email" id="edit-lead-email" class="form-control" spellcheck="false" required>
-            </div>
             <div class="row">
               <div class="col-md-6 mb-3">
+                <label for="edit-lead-name" class="form-label fw-semibold">Nome Completo *</label>
+                <input type="text" id="edit-lead-name" name="name" class="form-control" required>
+              </div>
+              <div class="col-md-6 mb-3">
+                <label for="edit-lead-email" class="form-label fw-semibold">E-mail *</label>
+                <input type="email" id="edit-lead-email" name="email" class="form-control" spellcheck="false" required>
+              </div>
+            </div>
+            <div class="row">
+              <div class="col-md-4 mb-3">
                 <label for="edit-lead-phone" class="form-label fw-semibold">Telefone / WhatsApp</label>
-                <input type="tel" inputmode="tel" autocomplete="tel" id="edit-lead-phone" class="form-control">
+                <input type="tel" inputmode="tel" autocomplete="tel" id="edit-lead-phone" name="phone" class="form-control">
               </div>
-              <div class="col-md-6 mb-3">
+              <div class="col-md-4 mb-3">
                 <label for="edit-lead-company" class="form-label fw-semibold">Empresa</label>
-                <input type="text" id="edit-lead-company" class="form-control">
+                <input type="text" id="edit-lead-company" name="company" class="form-control">
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="edit-lead-job-title" class="form-label fw-semibold">Cargo / Área</label>
+                <input type="text" id="edit-lead-job-title" name="job_title" class="form-control" placeholder="Ex: Diretor Comercial">
               </div>
             </div>
             <div class="row">
-              <div class="col-md-6 mb-3">
-                <label for="edit-lead-job-title" class="form-label fw-semibold">Cargo</label>
-                <input type="text" id="edit-lead-job-title" class="form-control" placeholder="Ex: Diretor Comercial">
+              <div class="col-md-4 mb-3">
+                <label for="edit-lead-source" class="form-label fw-semibold">Origem (Tag Principal)</label>
+                <select id="edit-lead-source" name="source" class="form-select">
+                  <option value="Google Ads">Google Ads</option>
+                  <option value="Indicação">Indicação</option>
+                  <option value="Consulta">Consulta</option>
+                  <option value="Orgânico">Orgânico</option>
+                  <option value="Administração">Administração</option>
+                </select>
               </div>
-              <div class="col-md-6 mb-3">
+              <div class="col-md-4 mb-3">
+                <label for="edit-lead-lifecycle" class="form-label fw-semibold">Estágio de Vida</label>
+                <select id="edit-lead-lifecycle" name="lifecycle_stage" class="form-select">
+                  <option value="lead">Lead</option>
+                  <option value="mql">MQL (Marketing Qualified)</option>
+                  <option value="sql">SQL (Sales Qualified)</option>
+                  <option value="opportunity">Oportunidade</option>
+                  <option value="customer">Cliente</option>
+                  <option value="lost">Perdido</option>
+                </select>
+              </div>
+              <div class="col-md-4 mb-3">
                 <label for="edit-lead-score" class="form-label fw-semibold">Lead Score (Pontos)</label>
-                <input type="number" min="0" id="edit-lead-score" class="form-control" value="10">
+                <input type="number" min="0" id="edit-lead-score" name="score" class="form-control" value="10">
               </div>
             </div>
-            <div class="mb-2">
-              <label for="edit-lead-lifecycle" class="form-label fw-semibold">Estágio de Vida</label>
-              <select id="edit-lead-lifecycle" class="form-select">
-                <option value="lead">Lead</option>
-                <option value="mql">MQL (Marketing Qualified)</option>
-                <option value="sql">SQL (Sales Qualified)</option>
-                <option value="opportunity">Oportunidade</option>
-                <option value="customer">Cliente</option>
-                <option value="lost">Perdido</option>
-              </select>
+            <div class="row">
+              <div class="col-md-4 mb-3">
+                <label for="edit-lead-entry-date" class="form-label fw-semibold">Data de Entrada</label>
+                <input type="datetime-local" id="edit-lead-entry-date" name="entry_date" class="form-control">
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="edit-lead-owner" class="form-label fw-semibold">Responsável</label>
+                <select id="edit-lead-owner" name="assigned_to" class="form-select">
+                  <!-- Preenchido via leads-manager.js -->
+                </select>
+              </div>
+              <div class="col-md-4 mb-3">
+                <label for="edit-lead-tags" class="form-label fw-semibold">Tags Extras</label>
+                <input type="text" id="edit-lead-tags" name="extra_tags" class="form-control" placeholder="Ex: VIP, Recorrente">
+              </div>
+            </div>
+            <div class="alert alert-light border py-2 px-3 mb-0 fs-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
+              <span><i class="ti ti-clock text-primary me-1" aria-hidden="true"></i><strong>Data de Cadastro no Sistema:</strong></span>
+              <span id="edit-lead-created-info" class="text-muted fw-semibold">—</span>
             </div>
           </div>
           <div class="modal-footer">

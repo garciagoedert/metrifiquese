@@ -1381,12 +1381,15 @@ class WhatsAppManager {
     if (!window.crmStore) return [];
     const filterAccount = this.activeAccountFilter === 'all' ? null : this.activeAccountFilter;
     let chats = window.crmStore.getWhatsAppChats(filterAccount);
-    const leads = window.crmStore.getLeads();
+    const allTenantLeads = window.crmStore.getLeads({ ignoreScope: true });
+    const visibleLeads = window.crmStore.getLeads();
+    const visibleLeadIds = new Set(visibleLeads.map(l => l.id));
+    const canViewAll = window.crmStore.canAccess('view_all_leads');
 
     chats.forEach(chat => {
       if (!chat.lead_id && chat.phone) {
         const last8 = chat.phone.replace(/\D/g, '').slice(-8);
-        const l = leads.find(lead => (lead.phone || '').replace(/\D/g, '').endsWith(last8));
+        const l = allTenantLeads.find(lead => (lead.phone || '').replace(/\D/g, '').endsWith(last8));
         if (l) {
           chat.lead_id = l.id;
           chat.name = l.name || chat.name;
@@ -1395,11 +1398,15 @@ class WhatsAppManager {
       }
     });
 
+    if (!canViewAll) {
+      chats = chats.filter(c => !c.lead_id || visibleLeadIds.has(c.lead_id));
+    }
+
     if (this.currentFilter === 'unread') {
       chats = chats.filter(c => c.unread_count > 0);
     } else if (this.currentFilter === 'leads') {
       const chatPhoneSet = new Set(chats.map(c => (c.phone || '').replace(/\D/g, '').slice(-8)));
-      const leadsWithoutChat = leads.filter(l => l.phone && !chatPhoneSet.has(l.phone.replace(/\D/g, '').slice(-8)));
+      const leadsWithoutChat = visibleLeads.filter(l => l.phone && !chatPhoneSet.has(l.phone.replace(/\D/g, '').slice(-8)));
 
       const virtualLeadChats = leadsWithoutChat.map(lead => ({
         id: `virtual-lead-${lead.id}`,
@@ -1794,6 +1801,10 @@ class WhatsAppManager {
       const stages = window.crmStore.getStages();
       const avatarSrc = escAttr(safeUrl(lead.avatar || chat.avatar, '../assets/images/profile/user-1.jpg'));
       const safeLeadId = escAttr(lead.id);
+      const originMeta = window.crmStore.getOriginTagMeta(lead.source || 'Orgânico');
+      const owner = lead.assigned_to ? window.crmStore.getUserById(lead.assigned_to) : null;
+      const entryFmt = new Date(lead.entry_date || lead.created_at).toLocaleDateString('pt-BR');
+      const createdFmt = new Date(lead.created_at).toLocaleDateString('pt-BR');
 
       panel.innerHTML = `
         <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between">
@@ -1808,8 +1819,14 @@ class WhatsAppManager {
             <img src="${avatarSrc}" alt="" width="64" height="64" class="rounded-circle shadow-sm mb-2 object-fit-cover" onerror="this.src='../assets/images/profile/user-1.jpg'">
             <h6 class="mb-0 fw-bold fs-4">${esc(lead.name)}</h6>
             <p class="text-muted small mb-2">${esc(lead.company || 'Empresa não informada')}</p>
-            <div class="d-inline-flex align-items-center gap-1 badge bg-light-warning text-warning px-2 py-1">
-              <i class="ti ti-flame" aria-hidden="true"></i> Score: ${Number(lead.score) || 30} pts
+            <div class="d-flex justify-content-center align-items-center gap-1 flex-wrap">
+              <span class="mq-origin-badge" style="color:${originMeta.color}; background-color:${originMeta.bg}; border-color:${originMeta.border};">
+                <i class="ti ${originMeta.icon}" aria-hidden="true"></i>
+                <span>${esc(originMeta.label)}</span>
+              </span>
+              <span class="d-inline-flex align-items-center gap-1 badge bg-light-warning text-warning px-2 py-1">
+                <i class="ti ti-flame" aria-hidden="true"></i> ${Number(lead.score) || 30} pts
+              </span>
             </div>
           </div>
 
@@ -1825,6 +1842,10 @@ class WhatsAppManager {
           </div>
 
           <div class="list-group list-group-flush border rounded mb-3 small">
+            <div class="list-group-item d-flex justify-content-between align-items-center py-2">
+              <span class="text-muted">Responsável:</span>
+              ${owner ? `<span class="fw-semibold text-dark">${esc(owner.full_name)}</span>` : `<button type="button" class="btn btn-xs btn-outline-primary py-0 px-2 fw-bold" style="font-size:11px;" onclick="window.whatsAppManager.claimChatLead('${safeLeadId}')">Assumir</button>`}
+            </div>
             <div class="list-group-item d-flex justify-content-between py-2">
               <span class="text-muted">Telefone:</span>
               <span class="fw-semibold text-dark">${esc(lead.phone || chat.phone)}</span>
@@ -1834,8 +1855,8 @@ class WhatsAppManager {
               <span class="fw-semibold text-dark text-truncate" style="max-width: 150px;">${esc(lead.email || 'Não cadastrado')}</span>
             </div>
             <div class="list-group-item d-flex justify-content-between py-2">
-              <span class="text-muted">Origem:</span>
-              <span class="badge bg-light-primary text-primary">${esc(lead.source || 'WhatsApp')}</span>
+              <span class="text-muted">Entrada / Cad.:</span>
+              <span class="fw-semibold text-dark">${esc(entryFmt)} <small class="text-muted">(${esc(createdFmt)})</small></span>
             </div>
             ${accounts.length > 1 && chatAcc ? `
               <div class="list-group-item d-flex justify-content-between py-2">
@@ -1915,6 +1936,18 @@ class WhatsAppManager {
       this.renderChatHeader(chat);
       this.renderLeadPanel(chat);
       this.renderChatList();
+    }
+  }
+
+  claimChatLead(leadId) {
+    if (!window.crmStore) return;
+    const updated = window.crmStore.claimLead(leadId);
+    if (updated) {
+      if (window.mqUI) window.mqUI.toast(`Você assumiu o lead "${updated.name}".`, { type: 'success' });
+      if (this.currentChatId) {
+        const chat = window.crmStore.getWhatsAppChatById(this.currentChatId);
+        if (chat) this.renderLeadPanel(chat);
+      }
     }
   }
 

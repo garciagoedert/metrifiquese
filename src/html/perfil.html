@@ -231,23 +231,52 @@
           </div>
         </div>
 
-      <!-- Team Members Section (visible to admins only) -->
+      <!-- Team Members Section (visible to admins and gestors) -->
       <div class="row mt-4 justify-content-center" id="team-members-section" style="display:none;">
         <div class="col-lg-10">
           <div class="card shadow-sm border-0">
             <div class="card-body p-4">
-              <div class="d-flex align-items-center justify-content-between mb-4 flex-wrap gap-2">
+              <div class="d-flex align-items-center justify-content-between mb-3 flex-wrap gap-2">
                 <div>
-                  <h5 class="fw-bold mb-1"><i class="ti ti-users text-primary me-2" aria-hidden="true"></i>Membros da Equipe</h5>
-                  <p class="text-muted fs-2 mb-0">Gerencie quem tem acesso ao CRM da sua empresa</p>
+                  <h5 class="fw-bold mb-1"><i class="ti ti-users text-primary me-2" aria-hidden="true"></i>Membros da Equipe &amp; Permissões</h5>
+                  <p class="text-muted fs-2 mb-0">Controle os níveis de acesso e visibilidade de leads na sua empresa</p>
                 </div>
-                <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-2 fw-bold" data-bs-toggle="modal" data-bs-target="#inviteUserModal" id="invite-user-btn" style="display:none!important;">
+                <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-2 fw-bold d-none" data-bs-toggle="modal" data-bs-target="#inviteUserModal" id="invite-user-btn">
                   <i class="ti ti-user-plus" aria-hidden="true"></i> Convidar Usuário
                 </button>
               </div>
-              <div class="table-responsive mq-table-wrapper" tabindex="0">
+
+              <!-- Permissions Matrix Legend -->
+              <div class="row g-2 mb-4">
+                <div class="col-md-4">
+                  <div class="p-3 rounded-3 border bg-light h-100">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <span class="badge bg-warning-subtle text-warning border border-warning">Administrador</span>
+                    </div>
+                    <p class="text-muted fs-1 mb-0">Acesso total: gerencia equipe, exclui leads/deals, configura Whitelabel e vê todos os dados.</p>
+                  </div>
+                </div>
+                <div class="col-md-4">
+                  <div class="p-3 rounded-3 border bg-light h-100">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <span class="badge bg-primary-subtle text-primary border border-primary">Gestor / Administração</span>
+                    </div>
+                    <p class="text-muted fs-1 mb-0">Vê todos os leads, reatribui responsáveis, exporta CSV e acompanha Dashboard e Auditoria.</p>
+                  </div>
+                </div>
+                <div class="col-md-4">
+                  <div class="p-3 rounded-3 border bg-light h-100">
+                    <div class="d-flex align-items-center gap-2 mb-1">
+                      <span class="badge bg-info-subtle text-info border border-info">Vendedor / Atendente</span>
+                    </div>
+                    <p class="text-muted fs-1 mb-0">Vê seus próprios leads + fila sem responsável (para assumir) e métricas do seu escopo.</p>
+                  </div>
+                </div>
+              </div>
+
+              <div class="table-responsive mq-table-wrapper" tabindex="0" role="region" aria-labelledby="team-table-caption">
                 <table class="table table-hover align-middle mb-0">
-                  <caption class="visually-hidden">Membros da equipe com acesso ao CRM</caption>
+                  <caption id="team-table-caption" class="visually-hidden">Membros da equipe com acesso ao CRM</caption>
                   <thead class="bg-light">
                     <tr>
                       <th scope="col" style="width:35%">Usuário</th>
@@ -282,17 +311,18 @@
           <div class="modal-body">
             <div class="mb-3">
               <label for="invite-name-input" class="form-label fw-semibold">Nome Completo *</label>
-              <input type="text" id="invite-name-input" class="form-control" placeholder="Ex: João Vendedor" required autocomplete="name">
+              <input type="text" id="invite-name-input" name="invite_name" class="form-control" placeholder="Ex: João Vendedor" required autocomplete="name">
             </div>
             <div class="mb-3">
               <label for="invite-email-input" class="form-label fw-semibold">E-mail *</label>
-              <input type="email" id="invite-email-input" class="form-control" placeholder="joao@empresa.com" required autocomplete="email" spellcheck="false">
+              <input type="email" id="invite-email-input" name="invite_email" class="form-control" placeholder="joao@empresa.com" required autocomplete="email" spellcheck="false">
             </div>
             <div class="mb-3">
               <label for="invite-role-select" class="form-label fw-semibold">Nível de Acesso *</label>
-              <select id="invite-role-select" class="form-select">
-                <option value="vendedor">🔵 Vendedor — acessa leads e kanban</option>
-                <option value="admin">🔴 Administrador — acesso total ao tenant</option>
+              <select id="invite-role-select" name="invite_role" class="form-select">
+                <option value="vendedor">Vendedor / Atendente — vê seus leads + fila sem dono</option>
+                <option value="gestor">Gestor / Administração — vê tudo, atribui leads e auditoria</option>
+                <option value="admin">Administrador — acesso total ao tenant</option>
               </select>
             </div>
             <div class="alert alert-light border fs-2">
@@ -440,12 +470,16 @@
       // ── TEAM MEMBERS SECTION ──────────────────────────────────────────
       function renderTeamMembers() {
         const isAdmin = window.crmStore && window.crmStore.isAdmin();
+        const canManageTeam = window.crmStore && window.crmStore.canAccess('manage_team');
+        const isManagerOrAdmin = window.crmStore && window.crmStore.isManagerOrAdmin();
         const teamSection = document.getElementById('team-members-section');
         const inviteBtn = document.getElementById('invite-user-btn');
 
-        if (isAdmin && teamSection) {
+        if (isManagerOrAdmin && teamSection) {
           teamSection.style.display = 'block';
-          if (inviteBtn) inviteBtn.style.removeProperty('display');
+        }
+        if (inviteBtn) {
+          inviteBtn.classList.toggle('d-none', !(isAdmin || canManageTeam));
         }
 
         const tbody = document.getElementById('team-members-table-body');
@@ -460,12 +494,21 @@
           return;
         }
 
+        const resolveRole = (u) => {
+          if (u.is_super_admin) return 'super_admin';
+          if (['admin', 'gestor', 'vendedor'].includes(u.crm_role)) return u.crm_role;
+          const raw = (u.role || '').toLowerCase();
+          if (raw.includes('gestor') || (raw.includes('administra') && !raw.includes('administrador'))) return 'gestor';
+          if (raw.includes('admin')) return 'admin';
+          return 'vendedor';
+        };
+
         const roleBadge = (u) => {
-          if (u.is_super_admin) return '<span class="badge bg-danger text-white">Super Admin</span>';
-          const r = u.crm_role || (u.role && u.role.toLowerCase().includes('admin') ? 'admin' : 'vendedor');
-          return r === 'admin'
-            ? '<span class="badge bg-warning-subtle text-warning border border-warning">Admin</span>'
-            : '<span class="badge bg-info-subtle text-info border border-info">Vendedor</span>';
+          const r = resolveRole(u);
+          if (r === 'super_admin') return '<span class="badge bg-danger text-white">Super Admin</span>';
+          if (r === 'admin') return '<span class="badge bg-warning-subtle text-warning border border-warning">Admin</span>';
+          if (r === 'gestor') return '<span class="badge bg-primary-subtle text-primary border border-primary">Gestor</span>';
+          return '<span class="badge bg-info-subtle text-info border border-info">Vendedor</span>';
         };
 
         const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
@@ -475,6 +518,7 @@
           const safeMemberId = escAttr(member.id);
           const safeName = esc(member.full_name);
           const safeAvatar = escAttr(safeAvatarUrl(member.avatar_url));
+          const memberRole = resolveRole(member);
           return `
           <tr>
             <td data-label="Usuário">
@@ -491,9 +535,10 @@
             <td data-label="Ações" class="text-end">
               ${isAdmin && !member.is_super_admin && member.id !== (currentUser && currentUser.id) ? `
                 <div class="d-inline-flex gap-1">
-                  <select class="form-select form-select-sm" style="width:130px;" aria-label="Alterar permissão de ${escAttr(member.full_name)}" onchange="window.changeRole('${safeMemberId}', this.value)">
-                    <option value="vendedor" ${(!member.crm_role || member.crm_role === 'vendedor') ? 'selected' : ''}>Vendedor</option>
-                    <option value="admin" ${member.crm_role === 'admin' ? 'selected' : ''}>Admin</option>
+                  <select class="form-select form-select-sm" style="width:150px;" aria-label="Alterar permissão de ${escAttr(member.full_name)}" onchange="window.changeRole('${safeMemberId}', this.value)">
+                    <option value="vendedor" ${memberRole === 'vendedor' ? 'selected' : ''}>Vendedor</option>
+                    <option value="gestor" ${memberRole === 'gestor' ? 'selected' : ''}>Gestor / Adm.</option>
+                    <option value="admin" ${memberRole === 'admin' ? 'selected' : ''}>Admin</option>
                   </select>
                   <button type="button" class="btn btn-sm btn-outline-danger" onclick="window.removeMember('${safeMemberId}')" title="Remover acesso" aria-label="Remover acesso de ${escAttr(member.full_name)}">
                     <i class="ti ti-trash" aria-hidden="true"></i>

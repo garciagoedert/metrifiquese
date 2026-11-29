@@ -100,19 +100,35 @@ class TasksManager {
   }
 
   // ── MARK TASK DONE ────────────────────────────────────────────────────
-  markTaskDone(leadId, activityIdx) {
+  markTaskDone(leadId, activityIdentifier) {
     if (!window.crmStore) return;
     const leads = window.crmStore.getLeads();
     const lead  = leads.find(l => l.id === leadId);
     if (!lead || !lead.activities) return;
 
-    if (lead.activities[activityIdx]) {
-      lead.activities[activityIdx].done = true;
+    let targetAct = null;
+    if (typeof activityIdentifier === 'string') {
+      targetAct = lead.activities.find(a => a.id === activityIdentifier);
+    } else if (typeof activityIdentifier === 'number') {
+      targetAct = lead.activities[activityIdentifier];
     }
-    window.crmStore.saveLead(lead);
+
+    if (targetAct) {
+      targetAct.done = true;
+      window.crmStore.saveLead(lead, { silentAudit: true });
+      window.crmStore.logAction({
+        entityType: 'lead',
+        entityId: lead.id,
+        entityName: lead.name,
+        actionType: 'task_completed',
+        title: 'Tarefa concluída',
+        description: `${lead.name}: "${targetAct.title || 'Tarefa'}" marcada como concluída.`
+      });
+    }
+
     this.renderDashboardTasks();
     if (window.leadsManager && window.leadsManager.currentModalLeadId === leadId) {
-      window.leadsManager.openLeadModal(leadId);
+      window.leadsManager.refreshLeadModalBody(leadId);
     }
   }
 
@@ -197,7 +213,7 @@ class TasksManager {
                   </td>
                   <td>${dueBadge}</td>
                   <td class="text-end">
-                    <button type="button" class="btn btn-sm btn-outline-success" onclick="window.tasksManager.markTaskDone('${escAttr(t.leadId)}', ${Number(t.idx)})" title="Marcar como concluída" aria-label="Marcar tarefa ${escAttr(t.title)} como concluída">
+                    <button type="button" class="btn btn-sm btn-outline-success" onclick="window.tasksManager.markTaskDone('${escAttr(t.leadId)}', ${t.id ? `'${escAttr(t.id)}'` : Number(t.idx)})" title="Marcar como concluída" aria-label="Marcar tarefa ${escAttr(t.title)} como concluída">
                       <i class="ti ti-check" aria-hidden="true"></i>
                     </button>
                   </td>

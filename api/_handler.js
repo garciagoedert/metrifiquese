@@ -276,8 +276,38 @@ async function handleLeadsWebhook(req, res) {
     if (resumoCaso && resumoCaso.length > 10) score += 10;
     if (gclid || utmCampaign) score += 10; // Tráfego pago com intenção
 
-    // Tags Contextualizadas
-    const tags = ['Chatbot WhatsApp'];
+    // Normalizar origem canônica do CRM (Google Ads, Indicação, Consulta, Orgânico, Administração)
+    const rawOriginHints = [
+      leadData.origem,
+      leadData.origin,
+      utmSource,
+      gclid ? 'google_ads' : '',
+      origemSistema
+    ].filter(Boolean).map(v => String(v).trim());
+
+    let canonicalSource = 'Orgânico';
+    for (const hint of rawOriginHints) {
+      const lower = hint.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (lower.includes('google') || lower.includes('gclid') || lower.includes('adwords') || lower === 'cpc') {
+        canonicalSource = 'Google Ads';
+        break;
+      }
+      if (lower.includes('indic') || lower.includes('refer')) {
+        canonicalSource = 'Indicação';
+        break;
+      }
+      if (lower.includes('consult') || lower.includes('agend')) {
+        canonicalSource = 'Consulta';
+        break;
+      }
+      if (lower.includes('administra') || lower === 'admin' || lower.includes('interno')) {
+        canonicalSource = 'Administração';
+        break;
+      }
+    }
+
+    // Tags Contextualizadas (começando pela tag canônica de origem)
+    const tags = [canonicalSource, 'Chatbot WhatsApp'];
     if (areaInteresse) tags.push(areaInteresse);
     if (qualificacao) tags.push(`Qualificação: ${qualificacao.toUpperCase()}`);
     if (utmSource) tags.push(`UTM: ${utmSource}`);
@@ -288,14 +318,31 @@ async function handleLeadsWebhook(req, res) {
     const dealId = `deal-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
     const notifId = `notif-${Date.now()}`;
 
-    // Montar Custom Fields com Rastreamento Completo
+    // Montar Atividade Histórica Inicial
+    const initialActivity = {
+      id: `act-${Date.now()}`,
+      type: 'whatsapp',
+      title: 'Captura via Chatbot WhatsApp (RCA Advocacia)',
+      desc: `Área de Interesse: ${areaInteresse || 'Geral'} | Resumo: ${resumoCaso || 'Não detalhado'} | Origem: ${canonicalSource}`,
+      text: `Área de Interesse: ${areaInteresse || 'Geral'}\n` +
+            `Resumo do Caso: ${resumoCaso || 'Não detalhado'}\n` +
+            (respostas_triagem_formatada(respostasTriagem) ? `Triagem: ${respostas_triagem_formatada(respostasTriagem)}\n` : '') +
+            `Rastreamento: ${utmSource ? `${utmSource} / ${utmCampaign}` : 'Direto/Orgânico'}${gclid ? ` (GCLID: ${gclid})` : ''}`,
+      user: 'Chatbot IA',
+      created_at: new Date().toISOString(),
+      date: new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+    };
+
+    // Montar Custom Fields com Rastreamento Completo + Data de Entrada + Timeline
     const customFields = {
       area_interesse: areaInteresse,
       resumo_caso: resumoCaso,
       respostas_triagem: respostasTriagem,
       qualificacao: qualificacao,
       data_captura: dataCaptura,
+      entry_date: dataCaptura,
       origem_sistema: origemSistema,
+      activities: [initialActivity],
       rastreamento: {
         utm_source: utmSource,
         utm_medium: utmMedium,
@@ -310,24 +357,8 @@ async function handleLeadsWebhook(req, res) {
       }
     };
 
-    // Montar Atividade Histórica Inicial
-    const initialActivity = {
-      id: `act-${Date.now()}`,
-      type: 'note',
-      title: 'Captura via Chatbot WhatsApp (RCA Advocacia)',
-      content: `Área de Interesse: ${areaInteresse || 'Geral'}\n` +
-               `Resumo do Caso: ${resumoCaso || 'Não detalhado'}\n` +
-               (respostas_triagem_formatada(respostasTriagem) ? `Triagem: ${respostas_triagem_formatada(respostasTriagem)}\n` : '') +
-               `Rastreamento: ${utmSource ? `${utmSource} / ${utmCampaign}` : 'Direto/Orgânico'}${gclid ? ` (GCLID: ${gclid})` : ''}`,
-      author: 'Chatbot IA RCA',
-      date: new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
-    };
-
-    // Determinar Origem Exibida
-    let displaySource = 'Chatbot WhatsApp';
-    if (utmSource) {
-      displaySource = utmCampaign ? `${utmSource} (${utmCampaign})` : utmSource;
-    }
+    // Determinar Origem Exibida (canônica)
+    const displaySource = canonicalSource;
 
     // 4. Salvar na Tabela `leads` do Supabase
     const leadPayload = {

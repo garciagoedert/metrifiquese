@@ -144,11 +144,22 @@
                 <h1 class="h4 fw-bold mb-1 text-dark">Pipeline de Negócios (Deals)</h1>
                 <p class="text-muted fs-2 mb-0">Arraste as oportunidades entre as etapas ou use o menu do cartão / setas ← →.</p>
               </div>
-              <div class="d-flex gap-2 flex-wrap">
-                <button type="button" class="btn btn-outline-info fw-semibold" data-bs-toggle="modal" data-bs-target="#segmentTemplateModal">
+              <div class="d-flex gap-2 flex-wrap align-items-center">
+                <select id="kanban-origin-filter" class="form-select form-select-sm" style="width: auto; min-width: 150px;" aria-label="Filtrar oportunidades por origem">
+                  <option value="all">Todas as Origens</option>
+                  <option value="Google Ads">Google Ads</option>
+                  <option value="Indicação">Indicação</option>
+                  <option value="Consulta">Consulta</option>
+                  <option value="Orgânico">Orgânico</option>
+                  <option value="Administração">Administração</option>
+                </select>
+                <select id="kanban-owner-filter" class="form-select form-select-sm" style="width: auto; min-width: 170px;" aria-label="Filtrar oportunidades por responsável">
+                  <option value="all">Todos os Responsáveis</option>
+                </select>
+                <button type="button" id="kanban-templates-btn" class="btn btn-outline-info fw-semibold" data-bs-toggle="modal" data-bs-target="#segmentTemplateModal">
                   <i class="ti ti-layout-grid me-1" aria-hidden="true"></i> Templates por Segmento
                 </button>
-                <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addStageModal">
+                <button type="button" id="kanban-new-stage-btn" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#addStageModal">
                   <i class="ti ti-plus me-1" aria-hidden="true"></i> Nova Etapa
                 </button>
                 <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addDealModal">

@@ -1677,3 +1677,157 @@ dialog.mq-dialog::backdrop {
   background-color: var(--theme-primary-soft);
 }
 
+/* 14. CANONICAL ORIGIN TAGS, FILTER CHIPS, OWNER PILLS & AUDIT FEED */
+.mq-origin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.62rem;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  border: 1px solid transparent;
+}
+
+.mq-owner-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.22rem 0.6rem 0.22rem 0.25rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  background-color: var(--mq-surface-subtle);
+  color: var(--mq-heading);
+  border: 1px solid var(--mq-border);
+  max-width: 180px;
+}
+
+.mq-owner-avatar {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.68rem;
+  font-weight: 800;
+  background-color: var(--theme-primary);
+  color: var(--theme-primary-fg);
+  flex-shrink: 0;
+}
+
+.mq-filter-bar {
+  background-color: var(--mq-surface);
+  border: 1px solid var(--mq-border);
+  border-radius: 16px;
+}
+
+.mq-preset-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.mq-preset-btn {
+  border: 1px solid var(--mq-border);
+  background-color: var(--mq-surface-subtle);
+  color: var(--mq-text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  padding: 0.38rem 0.8rem;
+  border-radius: 999px;
+  cursor: pointer;
+  min-block-size: 34px;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.mq-preset-btn:hover {
+  border-color: var(--theme-primary);
+  color: var(--theme-primary-text);
+}
+
+.mq-preset-btn.is-active {
+  background-color: var(--theme-primary);
+  border-color: var(--theme-primary);
+  color: var(--theme-primary-fg);
+  font-weight: 700;
+}
+
+.mq-tag-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  border: 1.5px solid var(--mq-border);
+  background-color: var(--mq-surface);
+  color: var(--mq-text);
+  cursor: pointer;
+  user-select: none;
+  min-block-size: 34px;
+  transition: all 0.15s ease;
+}
+
+.mq-tag-toggle:hover {
+  border-color: var(--theme-primary);
+}
+
+.mq-tag-toggle.is-checked {
+  background-color: var(--theme-primary-soft);
+  border-color: var(--theme-primary);
+  color: var(--theme-primary-text);
+  font-weight: 700;
+}
+
+.mq-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.65rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background-color: var(--theme-primary-soft);
+  color: var(--theme-primary-text);
+  border: 1px solid var(--mq-border);
+}
+
+.mq-filter-chip button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  line-height: 1;
+  color: inherit;
+  cursor: pointer;
+}
+
+.mq-audit-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  padding: 0.75rem 0.25rem;
+  border-bottom: 1px solid var(--mq-border);
+}
+
+.mq-audit-item:last-child {
+  border-bottom: 0;
+}
+
+.mq-audit-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background-color: var(--mq-surface-subtle);
+  color: var(--theme-primary-text);
+}
+
+

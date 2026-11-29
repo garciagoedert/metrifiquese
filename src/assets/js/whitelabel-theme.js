@@ -289,6 +289,37 @@ class WhitelabelThemeEngine {
     document.querySelectorAll('.header-user-name').forEach((el) => {
       el.textContent = user.full_name || 'Usuário';
     });
+
+    // Inject subtle role badge next to header user name if not already present
+    if (window.crmStore && typeof window.crmStore.getUserCrmRole === 'function') {
+      const role = window.crmStore.getUserCrmRole();
+      const shortLabels = {
+        super_admin: 'Super Admin',
+        admin: 'Admin',
+        gestor: 'Gestor',
+        vendedor: 'Vendedor'
+      };
+      const badgeStyles = {
+        super_admin: 'bg-danger-subtle text-danger',
+        admin: 'bg-primary-subtle text-primary',
+        gestor: 'bg-warning-subtle text-warning',
+        vendedor: 'bg-secondary-subtle text-secondary'
+      };
+      document.querySelectorAll('.header-user-name').forEach((nameEl) => {
+        const parent = nameEl.parentElement;
+        if (!parent) return;
+        let badge = parent.querySelector('.mq-header-role-badge');
+        if (!badge) {
+          badge = document.createElement('span');
+          badge.className = 'badge rounded-pill ms-2 d-none d-lg-inline-flex mq-header-role-badge';
+          badge.style.fontSize = '10px';
+          nameEl.insertAdjacentElement('afterend', badge);
+        }
+        badge.className = `badge rounded-pill ms-2 d-none d-lg-inline-flex mq-header-role-badge ${badgeStyles[role] || 'bg-secondary-subtle text-secondary'}`;
+        badge.textContent = shortLabels[role] || 'Vendedor';
+      });
+    }
+
     document.querySelectorAll('.header-user-avatar').forEach((img) => {
       img.setAttribute('referrerpolicy', 'no-referrer');
       img.onerror = () => {

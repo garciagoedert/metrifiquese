@@ -29,6 +29,15 @@ if (typeof window !== 'undefined' && window.supabase && SUPABASE_CONFIG.url && S
   }
 }
 
+// Taxonomia oficial de origens do Metrifique-se CRM
+const ORIGIN_TAGS_CATALOG = [
+  { id: 'google_ads', label: 'Google Ads', icon: 'ti-brand-google', color: '#2563EB', bg: 'rgba(37, 99, 235, 0.12)', border: 'rgba(37, 99, 235, 0.28)' },
+  { id: 'indicacao', label: 'Indicação', icon: 'ti-users-group', color: '#7C3AED', bg: 'rgba(124, 58, 237, 0.12)', border: 'rgba(124, 58, 237, 0.28)' },
+  { id: 'consulta', label: 'Consulta', icon: 'ti-calendar-event', color: '#0D9488', bg: 'rgba(13, 148, 136, 0.12)', border: 'rgba(13, 148, 136, 0.28)' },
+  { id: 'organico', label: 'Orgânico', icon: 'ti-leaf', color: '#15803D', bg: 'rgba(21, 128, 61, 0.12)', border: 'rgba(21, 128, 61, 0.28)' },
+  { id: 'administracao', label: 'Administração', icon: 'ti-shield-check', color: '#D97706', bg: 'rgba(217, 119, 6, 0.12)', border: 'rgba(217, 119, 6, 0.28)' }
+];
+
 // Multi-Tenant Seed Data
 const INITIAL_DEMO_DATA = {
   tenants: [
@@ -95,6 +104,7 @@ const INITIAL_DEMO_DATA = {
   ],
   leads: [],
   deals: [],
+  activity_logs: [],
   automations: [
     {
       id: 'auto-401',
@@ -119,6 +129,7 @@ class LocalCRMStore {
     this.fetchRemoteDeals();
     this.fetchRemoteProfiles();
     this.fetchRemoteNotifications();
+    this.fetchRemoteActivityLogs();
     this.initSupabaseRealtime();
   }
 
@@ -247,15 +258,56 @@ class LocalCRMStore {
     }
   }
 
+  _hydrateLeadRecord(lead) {
+    if (!lead || typeof lead !== 'object') return lead;
+    const cf = (lead.custom_fields && typeof lead.custom_fields === 'object') ? lead.custom_fields : {};
+    const createdAt = lead.created_at || cf.created_at || lead.entry_date || cf.entry_date || new Date().toISOString();
+    const entryDate = lead.entry_date || cf.entry_date || cf.data_captura || createdAt;
+    const assignedTo = lead.assigned_to !== undefined && lead.assigned_to !== null
+      ? lead.assigned_to
+      : (cf.assigned_to || null);
+    const createdBy = lead.created_by || cf.created_by || null;
+    const createdByName = lead.created_by_name || cf.created_by_name || '';
+    const activities = Array.isArray(lead.activities) && lead.activities.length > 0
+      ? lead.activities
+      : (Array.isArray(cf.activities) ? cf.activities : []);
+
+    const hydrated = {
+      ...lead,
+      created_at: createdAt,
+      entry_date: entryDate,
+      assigned_to: assignedTo,
+      created_by: createdBy,
+      created_by_name: createdByName,
+      activities,
+      custom_fields: cf
+    };
+
+    return this.ensureLeadOriginMetadata(hydrated);
+  }
+
   async fetchRemoteLeads() {
     if (supabaseClient) {
       try {
         const { data: dbLeads, error } = await supabaseClient.from('leads').select('*');
         if (!error && dbLeads) {
           const storeData = this.getData();
-          const hasChanged = JSON.stringify(storeData.leads || []) !== JSON.stringify(dbLeads);
+          const localMap = new Map((storeData.leads || []).map(l => [l.id, l]));
+          const hydratedRemote = dbLeads.map(rl => {
+            const local = localMap.get(rl.id);
+            const hRemote = this._hydrateLeadRecord(rl);
+            if (local && Array.isArray(local.activities) && local.activities.length > (hRemote.activities || []).length) {
+              hRemote.activities = local.activities;
+            }
+            if (local && local.entry_date && !rl.entry_date && !(rl.custom_fields && rl.custom_fields.entry_date)) {
+              hRemote.entry_date = local.entry_date;
+            }
+            return hRemote;
+          });
+
+          const hasChanged = JSON.stringify(storeData.leads || []) !== JSON.stringify(hydratedRemote);
           if (hasChanged) {
-            storeData.leads = dbLeads;
+            storeData.leads = hydratedRemote;
             this.saveData(storeData);
             if (typeof window !== 'undefined') {
               window.dispatchEvent(new CustomEvent('leads-synced', { detail: storeData.leads }));
@@ -442,7 +494,8 @@ class LocalCRMStore {
           this.fetchRemoteDeals();
           this.fetchRemoteProfiles();
           this.fetchRemoteNotifications();
-        }, 2500);
+          this.fetchRemoteActivityLogs();
+        }, 4000);
       }
     }
   }
@@ -459,6 +512,10 @@ class LocalCRMStore {
         // Ensure users array exists
         if (!data.users) {
           data.users = INITIAL_DEMO_DATA.users;
+          updated = true;
+        }
+        if (!Array.isArray(data.activity_logs)) {
+          data.activity_logs = [];
           updated = true;
         }
 
@@ -784,8 +841,34 @@ class LocalCRMStore {
     return (data.users || []).filter(u => u.tenant_id === targetTenantId);
   }
 
-  addUserToTenant(tenantId, { fullName, email, password, role, phone, avatarUrl }) {
+  getTeamMembers(tenantId) {
+    return this.getUsersByTenant(tenantId);
+  }
+
+  getUserById(userId) {
+    if (!userId) return null;
     const data = this.getData();
+    return (data.users || []).find(u => u.id === userId) || null;
+  }
+
+  getRoleLabel(crmRole) {
+    const map = {
+      super_admin: 'Super Admin',
+      admin: 'Administrador',
+      gestor: 'Gestor / Administração',
+      vendedor: 'Vendedor / Atendente'
+    };
+    return map[crmRole] || 'Vendedor / Atendente';
+  }
+
+  addUserToTenant(tenantId, { fullName, email, password, role, crmRole, phone, avatarUrl }) {
+    const data = this.getData();
+    const resolvedCrmRole = crmRole || (() => {
+      const r = (role || '').toLowerCase();
+      if (r.includes('gestor') || r.includes('administra') && !r.includes('administrador')) return 'gestor';
+      if (r.includes('admin') || r.includes('dono') || r.includes('proprietário')) return 'admin';
+      return 'vendedor';
+    })();
     const newUser = {
       id: 'user-' + Date.now(),
       tenant_id: tenantId || this.getActiveTenantId(),
@@ -793,8 +876,8 @@ class LocalCRMStore {
       email: email,
       password: password || '12345678',
       phone: phone || '(11) 98000-0000',
-      role: role || 'Membro da Equipe',
-      crm_role: (role && (role.toLowerCase().includes('admin') || role.toLowerCase().includes('dono') || role.toLowerCase().includes('proprietário'))) ? 'admin' : 'vendedor',
+      role: role || this.getRoleLabel(resolvedCrmRole),
+      crm_role: resolvedCrmRole,
       is_super_admin: false,
       avatar_url: avatarUrl || '/src/assets/images/profile/user-1.jpg'
     };
@@ -816,15 +899,25 @@ class LocalCRMStore {
         avatar_url: newUser.avatar_url
       }]).then(({ error }) => {
         if (error) console.warn('[Supabase Sync] Falha ao sincronizar usuário criado:', error);
-        else console.log('[Supabase Sync] Usuário criado sincronizado com sucesso:', email);
       });
     }
+
+    this.logAction({
+      entityType: 'team',
+      entityId: newUser.id,
+      entityName: newUser.full_name,
+      actionType: 'team_member_added',
+      title: 'Novo membro adicionado à equipe',
+      description: `${newUser.full_name} (${newUser.email}) adicionado como ${this.getRoleLabel(resolvedCrmRole)}.`,
+      metadata: { crm_role: resolvedCrmRole }
+    });
 
     return newUser;
   }
 
   deleteUserFromTenant(userId) {
     const data = this.getData();
+    const removed = (data.users || []).find(u => u.id === userId);
     data.users = (data.users || []).filter(u => u.id !== userId);
     this.saveData(data);
 
@@ -833,21 +926,33 @@ class LocalCRMStore {
         if (error) console.warn('[Supabase Sync] Falha ao excluir perfil do Supabase:', error);
       });
     }
+
+    if (removed) {
+      this.logAction({
+        entityType: 'team',
+        entityId: userId,
+        entityName: removed.full_name || removed.email,
+        actionType: 'team_member_removed',
+        title: 'Membro removido da equipe',
+        description: `${removed.full_name || removed.email} teve seu acesso removido.`
+      });
+    }
   }
 
-  // --- PERMISSIONS & ROLES (admin / vendedor) ---
+  // --- PERMISSIONS & ROLES (super_admin / admin / gestor / vendedor) ---
 
   /**
    * Returns the CRM role of the current user within their tenant.
-   * Roles: 'super_admin' | 'admin' | 'vendedor'
+   * Roles: 'super_admin' | 'admin' | 'gestor' | 'vendedor'
    */
   getUserCrmRole() {
     const user = this.getUser();
     if (!user) return 'vendedor';
     if (user.is_super_admin) return 'super_admin';
-    if (user.crm_role) return user.crm_role;
+    if (['super_admin', 'admin', 'gestor', 'vendedor'].includes(user.crm_role)) return user.crm_role;
     // Legacy role strings mapping
     const role = (user.role || '').toLowerCase();
+    if (role.includes('gestor') || (role.includes('administra') && !role.includes('administrador'))) return 'gestor';
     if (role.includes('admin') || role.includes('dono') || role.includes('diret') || role.includes('proprietário')) return 'admin';
     return 'vendedor';
   }
@@ -857,38 +962,61 @@ class LocalCRMStore {
     return r === 'admin' || r === 'super_admin';
   }
 
+  isGestor() {
+    return this.getUserCrmRole() === 'gestor';
+  }
+
+  isManagerOrAdmin() {
+    const r = this.getUserCrmRole();
+    return r === 'super_admin' || r === 'admin' || r === 'gestor';
+  }
+
   isSuperAdmin() {
     return this.getUserCrmRole() === 'super_admin';
   }
 
   /**
    * Check if the current user can access a specific feature.
-   * Features: 'delete_lead' | 'delete_deal' | 'whitelabel_config' | 'reports' | 'admin_panel' | 'invite_users'
    */
   canAccess(feature) {
     const role = this.getUserCrmRole();
-    const adminFeatures = ['delete_lead', 'delete_deal', 'whitelabel_config', 'admin_panel', 'invite_users'];
-    const allFeatures   = ['leads', 'kanban', 'reports', 'automations'];
-
     if (role === 'super_admin') return true;
-    if (role === 'admin') return true; // admin can do everything within tenant
-    // vendedor restricted
-    if (adminFeatures.includes(feature)) return false;
-    return true;
+    if (role === 'admin') return feature !== 'admin_panel';
+
+    const gestorAllowed = new Set([
+      'view_all_leads',
+      'assign_leads',
+      'export_csv',
+      'view_global_dashboard',
+      'view_audit_log',
+      'manage_stages',
+      'leads',
+      'kanban',
+      'whatsapp',
+      'reports',
+      'automations'
+    ]);
+    if (role === 'gestor') return gestorAllowed.has(feature);
+
+    // vendedor
+    const vendedorAllowed = new Set(['leads', 'kanban', 'whatsapp', 'reports', 'automations']);
+    return vendedorAllowed.has(feature);
   }
 
   /**
    * Invite a new team member to the current tenant.
-   * crm_role: 'admin' | 'vendedor'
+   * crm_role: 'admin' | 'gestor' | 'vendedor'
    */
   inviteTeamMember({ fullName, email, crmRole = 'vendedor' }) {
     const tenantId = this.getActiveTenantId();
     const data = this.getData();
 
-    // Check for duplicate email
     if ((data.users || []).some(u => u.email.toLowerCase() === email.toLowerCase())) {
       throw new Error('Este e-mail já está cadastrado.');
     }
+
+    const safeRole = ['admin', 'gestor', 'vendedor'].includes(crmRole) ? crmRole : 'vendedor';
+    const roleLabel = this.getRoleLabel(safeRole);
 
     const newUser = {
       id: 'user-' + Date.now(),
@@ -897,8 +1025,8 @@ class LocalCRMStore {
       email: email,
       password: 'senha123',
       phone: '',
-      role: crmRole === 'admin' ? 'Administrador' : 'Vendedor',
-      crm_role: crmRole,
+      role: roleLabel,
+      crm_role: safeRole,
       is_super_admin: false,
       avatar_url: '/src/assets/images/profile/user-1.jpg',
       invited_at: new Date().toISOString()
@@ -908,34 +1036,77 @@ class LocalCRMStore {
     data.users.push(newUser);
     this.saveData(data);
 
-    // Sync to Supabase profiles so the invited user can login from any device
     if (supabaseClient) {
       supabaseClient.from('profiles').upsert([{
         id: newUser.id,
         tenant_id: tenantId,
         full_name: fullName,
         email: email,
-        role: newUser.role,
-        crm_role: crmRole,
+        role: roleLabel,
+        crm_role: safeRole,
         password: 'senha123',
         avatar_url: newUser.avatar_url
       }]).then(({ error }) => {
         if (error) console.warn('[Supabase Sync] Falha ao sincronizar usuário convidado:', error);
-        else console.log('[Supabase Sync] Usuário convidado sincronizado com sucesso:', email);
       });
     }
+
+    this.logAction({
+      entityType: 'team',
+      entityId: newUser.id,
+      entityName: fullName,
+      actionType: 'team_member_invited',
+      title: 'Convite de equipe enviado',
+      description: `${fullName} (${email}) convidado com perfil ${roleLabel}.`,
+      metadata: { crm_role: safeRole }
+    });
 
     return newUser;
   }
 
   updateUserRole(userId, newCrmRole) {
+    const safeRole = ['admin', 'gestor', 'vendedor'].includes(newCrmRole) ? newCrmRole : 'vendedor';
+    const roleLabel = this.getRoleLabel(safeRole);
     const data = this.getData();
     const user = (data.users || []).find(u => u.id === userId);
-    if (user) {
-      user.crm_role = newCrmRole;
-      user.role = newCrmRole === 'admin' ? 'Administrador' : 'Vendedor';
-      this.saveData(data);
+    if (!user) return null;
+
+    const oldRoleLabel = this.getRoleLabel(user.crm_role || 'vendedor');
+    user.crm_role = safeRole;
+    user.role = roleLabel;
+
+    if (data.session && data.session.user && data.session.user.id === userId) {
+      data.session.user.crm_role = safeRole;
+      data.session.user.role = roleLabel;
     }
+
+    this.saveData(data);
+
+    if (supabaseClient) {
+      supabaseClient
+        .from('profiles')
+        .update({ crm_role: safeRole, role: roleLabel })
+        .eq('id', userId)
+        .then(({ error }) => {
+          if (error) console.warn('[Supabase Sync] Falha ao atualizar permissão no Supabase:', error);
+        });
+    }
+
+    this.logAction({
+      entityType: 'team',
+      entityId: userId,
+      entityName: user.full_name || user.email,
+      actionType: 'team_role_changed',
+      title: 'Permissão de usuário alterada',
+      description: `${user.full_name || user.email}: ${oldRoleLabel} → ${roleLabel}.`,
+      metadata: { before: oldRoleLabel, after: roleLabel, crm_role: safeRole }
+    });
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('profile-synced'));
+    }
+
+    return user;
   }
 
 
@@ -1204,66 +1375,428 @@ class LocalCRMStore {
     return data.session.user;
   }
 
+  // --- TAXONOMIA OFICIAL DE TAGS / ORIGENS ---
+
+  getOriginTagsCatalog() {
+    return ORIGIN_TAGS_CATALOG;
+  }
+
+  getOriginTagMeta(tagOrSource) {
+    const normalized = this.normalizeOriginTag(tagOrSource);
+    return ORIGIN_TAGS_CATALOG.find(item => item.label === normalized) || ORIGIN_TAGS_CATALOG[3];
+  }
+
+  normalizeOriginTag(source, tags = [], customFields = {}) {
+    const rawValues = [
+      source,
+      ...(Array.isArray(tags) ? tags : []),
+      customFields?.rastreamento?.utm_source,
+      customFields?.rastreamento?.gclid ? 'google_ads' : ''
+    ]
+      .filter(Boolean)
+      .map(v => String(v).trim());
+
+    for (const raw of rawValues) {
+      const lower = raw.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      if (lower === 'google ads' || lower.includes('google') || lower.includes('gclid') || lower.includes('adwords') || lower === 'cpc' || lower === 'paid_search') {
+        return 'Google Ads';
+      }
+      if (lower === 'indicacao' || lower.includes('indic') || lower.includes('refer') || lower.includes('parceir')) {
+        return 'Indicação';
+      }
+      if (lower === 'consulta' || lower.includes('consult') || lower.includes('agend')) {
+        return 'Consulta';
+      }
+      if (lower === 'administracao' || lower.includes('administra') || lower === 'admin' || lower.includes('interno') || lower.includes('diretoria')) {
+        return 'Administração';
+      }
+      if (lower === 'organico' || lower.includes('organ') || lower.includes('seo') || lower.includes('direto')) {
+        return 'Orgânico';
+      }
+    }
+
+    return 'Orgânico';
+  }
+
+  ensureLeadOriginMetadata(lead) {
+    if (!lead || typeof lead !== 'object') return lead;
+    const canonical = this.normalizeOriginTag(lead.source, lead.tags, lead.custom_fields);
+    const canonicalLabels = new Set(ORIGIN_TAGS_CATALOG.map(c => c.label.toLowerCase()));
+    const rawTags = Array.isArray(lead.tags) ? lead.tags.map(t => String(t).trim()).filter(Boolean) : [];
+    const extraTags = rawTags.filter(t => !canonicalLabels.has(t.toLowerCase()));
+
+    const dedupedExtras = [];
+    const seen = new Set([canonical.toLowerCase()]);
+    extraTags.forEach(tag => {
+      const k = tag.toLowerCase();
+      if (!seen.has(k)) {
+        seen.add(k);
+        dedupedExtras.push(tag);
+      }
+    });
+
+    lead.source = canonical;
+    lead.tags = [canonical, ...dedupedExtras];
+    return lead;
+  }
+
+  // --- HISTÓRICO GLOBAL DE AÇÕES (AUDIT LOG) ---
+
+  _formatPtDateTime(isoOrDate) {
+    const dt = isoOrDate ? new Date(isoOrDate) : new Date();
+    if (Number.isNaN(dt.getTime())) return '';
+    return dt.toLocaleDateString('pt-BR') + ' às ' + dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  }
+
+  logAction({ entityType = 'lead', entityId = null, entityName = '', actionType = 'system', title = 'Ação registrada', description = '', metadata = {} } = {}) {
+    try {
+      const data = this.getData();
+      const tenantId = this.getActiveTenantId();
+      const currentUser = this.getUser() || {};
+      if (!Array.isArray(data.activity_logs)) data.activity_logs = [];
+
+      const entry = {
+        id: 'log-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        tenant_id: tenantId,
+        user_id: currentUser.id || null,
+        user_name: currentUser.full_name || currentUser.email || 'Sistema',
+        entity_type: entityType,
+        entity_id: entityId || null,
+        entity_name: entityName || '',
+        action_type: actionType,
+        title,
+        description: description || '',
+        metadata: metadata || {},
+        created_at: new Date().toISOString()
+      };
+
+      const tenantLogs = data.activity_logs.filter(l => l.tenant_id === tenantId);
+      const otherLogs = data.activity_logs.filter(l => l.tenant_id !== tenantId);
+      data.activity_logs = [entry, ...tenantLogs].slice(0, 500).concat(otherLogs);
+      this.saveData(data);
+
+      if (supabaseClient) {
+        supabaseClient.from('activity_logs').insert([entry]).then(() => {}).catch(() => {});
+      }
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('audit-log-updated', { detail: entry }));
+      }
+      return entry;
+    } catch (err) {
+      console.warn('[Audit Log] Falha ao registrar ação:', err);
+      return null;
+    }
+  }
+
+  async fetchRemoteActivityLogs() {
+    if (!supabaseClient) return;
+    try {
+      const tenantId = this.getActiveTenantId();
+      const { data: dbLogs, error } = await supabaseClient
+        .from('activity_logs')
+        .select('*')
+        .eq('tenant_id', tenantId)
+        .order('created_at', { ascending: false })
+        .limit(250);
+
+      if (!error && Array.isArray(dbLogs)) {
+        const data = this.getData();
+        const localLogs = Array.isArray(data.activity_logs) ? data.activity_logs : [];
+        const byId = new Map();
+        dbLogs.forEach(l => byId.set(l.id, l));
+        localLogs.forEach(l => {
+          if (!byId.has(l.id)) byId.set(l.id, l);
+        });
+        const merged = Array.from(byId.values()).sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+        if (JSON.stringify(localLogs) !== JSON.stringify(merged)) {
+          data.activity_logs = merged;
+          this.saveData(data);
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(new CustomEvent('audit-log-updated'));
+          }
+        }
+      }
+    } catch (_) {
+      // Tabela activity_logs pode ainda não ter sido criada via migration SQL — fallback local continua ativo.
+    }
+  }
+
+  getActivityLogs({ userId = 'all', actionType = 'all', entityType = 'all', startDate = '', endDate = '', search = '', limit = 100 } = {}) {
+    const tenantId = this.getActiveTenantId();
+    const currentUser = this.getUser() || {};
+    const canSeeAll = this.canAccess('view_audit_log') || this.canAccess('view_all_leads');
+
+    let logs = (this.getData().activity_logs || []).filter(l => l.tenant_id === tenantId);
+
+    if (!canSeeAll) {
+      const visibleLeadIds = new Set(this.getLeads().map(l => l.id));
+      logs = logs.filter(l =>
+        l.user_id === currentUser.id ||
+        (l.entity_type === 'lead' && l.entity_id && visibleLeadIds.has(l.entity_id))
+      );
+    }
+
+    if (userId && userId !== 'all') {
+      logs = logs.filter(l => l.user_id === userId);
+    }
+    if (actionType && actionType !== 'all') {
+      logs = logs.filter(l => l.action_type === actionType);
+    }
+    if (entityType && entityType !== 'all') {
+      logs = logs.filter(l => l.entity_type === entityType);
+    }
+    if (startDate) {
+      const startMs = new Date(`${startDate}T00:00:00`).getTime();
+      if (!Number.isNaN(startMs)) {
+        logs = logs.filter(l => new Date(l.created_at || 0).getTime() >= startMs);
+      }
+    }
+    if (endDate) {
+      const endMs = new Date(`${endDate}T23:59:59.999`).getTime();
+      if (!Number.isNaN(endMs)) {
+        logs = logs.filter(l => new Date(l.created_at || 0).getTime() <= endMs);
+      }
+    }
+    if (search) {
+      const q = search.toLowerCase().trim();
+      logs = logs.filter(l =>
+        (l.title && l.title.toLowerCase().includes(q)) ||
+        (l.description && l.description.toLowerCase().includes(q)) ||
+        (l.entity_name && l.entity_name.toLowerCase().includes(q)) ||
+        (l.user_name && l.user_name.toLowerCase().includes(q))
+      );
+    }
+
+    logs.sort((a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0));
+    return limit > 0 ? logs.slice(0, limit) : logs;
+  }
+
   // --- MULTI-TENANT STRICTLY ISOLATED DATA GETTERS ---
 
-  getLeads() {
+  getLeads({ ignoreScope = false } = {}) {
     const tenantId = this.getActiveTenantId();
     const allLeads = this.getData().leads || [];
-    return allLeads.filter(l => l.tenant_id === tenantId);
+    const hydrated = allLeads
+      .filter(l => l.tenant_id === tenantId)
+      .map(l => this._hydrateLeadRecord(l));
+
+    if (!ignoreScope && !this.canAccess('view_all_leads')) {
+      const currentUser = this.getUser() || {};
+      return hydrated.filter(l => !l.assigned_to || l.assigned_to === currentUser.id);
+    }
+    return hydrated;
   }
 
-  addLead(lead) {
-    return this.saveLead(lead);
+  addLead(lead, options = {}) {
+    return this.saveLead(lead, options);
   }
 
-  saveLead(lead) {
+  _syncLeadToCloud(lead, tenantId) {
+    if (!supabaseClient || !lead) return;
+    try {
+      const mergedCustomFields = {
+        ...(lead.custom_fields && typeof lead.custom_fields === 'object' ? lead.custom_fields : {}),
+        entry_date: lead.entry_date || lead.created_at,
+        created_by: lead.created_by || null,
+        created_by_name: lead.created_by_name || '',
+        assigned_to: lead.assigned_to || null,
+        activities: (lead.activities || []).slice(0, 100)
+      };
+
+      const payload = {
+        id: lead.id,
+        tenant_id: lead.tenant_id || tenantId,
+        name: lead.name,
+        email: lead.email || '',
+        phone: lead.phone || '',
+        company: lead.company || '',
+        job_title: lead.job_title || '',
+        lifecycle_stage: lead.lifecycle_stage || 'lead',
+        score: parseInt(lead.score, 10) || 25,
+        source: lead.source || 'Orgânico',
+        tags: lead.tags || [],
+        assigned_to: lead.assigned_to || null,
+        custom_fields: mergedCustomFields,
+        created_at: lead.created_at || new Date().toISOString(),
+        updated_at: new Date().toISOString()
+      };
+
+      supabaseClient.from('leads').upsert([payload]).then(({ error }) => {
+        if (error) console.warn('[Supabase Sync Save Lead Error]', error);
+      });
+    } catch (e) {
+      console.warn('[Supabase Sync] Falha ao salvar lead:', e);
+    }
+  }
+
+  saveLead(lead, options = {}) {
     const data = this.getData();
     const tenantId = lead.tenant_id || this.getActiveTenantId();
+    const currentUser = this.getUser() || {};
+    const actorName = currentUser.full_name || currentUser.email || 'Sistema';
+    const nowIso = new Date().toISOString();
+
+    if (!data.leads) data.leads = [];
+
     if (!lead.id) {
-      lead.id = 'lead-' + Date.now();
+      lead.id = 'lead-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5);
       lead.tenant_id = tenantId;
-      lead.created_at = lead.created_at || new Date().toISOString();
-      lead.score = parseInt(lead.score) || 25;
+      lead.created_at = lead.created_at || nowIso;
+      lead.entry_date = lead.entry_date || lead.created_at;
+      lead.created_by = lead.created_by || currentUser.id || null;
+      lead.created_by_name = lead.created_by_name || actorName;
+      if (lead.assigned_to === undefined) {
+        lead.assigned_to = currentUser.id || null;
+      }
+      lead.score = parseInt(lead.score, 10);
+      if (Number.isNaN(lead.score)) lead.score = 25;
       lead.lifecycle_stage = lead.lifecycle_stage || 'lead';
-      lead.activities = lead.activities || [];
-      if (!data.leads) data.leads = [];
+      this.ensureLeadOriginMetadata(lead);
+
+      lead.activities = Array.isArray(lead.activities) ? [...lead.activities] : [];
+      if (!lead.activities.some(a => a.type === 'system' && a.action_type === 'lead_created')) {
+        const createdText = `Lead cadastrado por ${actorName} • Origem: ${lead.source} • Entrada: ${this._formatPtDateTime(lead.entry_date)}.`;
+        lead.activities.unshift({
+          id: 'act-' + Date.now() + '-create',
+          type: 'system',
+          action_type: 'lead_created',
+          title: 'Cadastro inicial do lead',
+          desc: createdText,
+          text: createdText,
+          user: actorName,
+          user_id: currentUser.id || null,
+          created_at: nowIso,
+          date: this._formatPtDateTime(nowIso)
+        });
+      }
+
+      lead.custom_fields = {
+        ...(lead.custom_fields && typeof lead.custom_fields === 'object' ? lead.custom_fields : {}),
+        entry_date: lead.entry_date,
+        created_by: lead.created_by,
+        created_by_name: lead.created_by_name,
+        assigned_to: lead.assigned_to,
+        activities: lead.activities.slice(0, 100)
+      };
+
       data.leads.unshift(lead);
 
       this.addNotification({
         title: 'Novo Lead Capturado',
-        message: `${lead.name} foi adicionado à base via ${lead.source || 'Formulário'}.`
+        message: `${lead.name} foi adicionado à base via ${lead.source}.`
+      });
+
+      this.logAction({
+        entityType: 'lead',
+        entityId: lead.id,
+        entityName: lead.name,
+        actionType: 'lead_created',
+        title: 'Novo lead cadastrado',
+        description: `${lead.name} entrou via ${lead.source} (Entrada: ${new Date(lead.entry_date).toLocaleDateString('pt-BR')}).`,
+        metadata: { source: lead.source, assigned_to: lead.assigned_to, entry_date: lead.entry_date }
       });
     } else {
       const idx = data.leads.findIndex(l => l.id === lead.id);
-      if (idx !== -1) data.leads[idx] = { ...data.leads[idx], ...lead };
-      else data.leads.unshift(lead);
-    }
-    this.saveData(data);
+      const existing = idx !== -1 ? this._hydrateLeadRecord(data.leads[idx]) : null;
+      const merged = existing ? { ...existing, ...lead } : { ...lead };
 
-    if (supabaseClient) {
-      try {
-        const payload = {
-          id: lead.id,
-          tenant_id: lead.tenant_id || tenantId,
-          name: lead.name,
-          email: lead.email,
-          phone: lead.phone || '',
-          company: lead.company || '',
-          job_title: lead.job_title || '',
-          lifecycle_stage: lead.lifecycle_stage || 'lead',
-          score: parseInt(lead.score) || 25,
-          source: lead.source || 'Formulário do Site',
-          tags: lead.tags || [],
-          custom_fields: lead.custom_fields || {}
-        };
-        supabaseClient.from('leads').upsert([payload]).then(({ error }) => {
-          if (error) console.warn('[Supabase Sync Save Lead Error]', error);
-          else console.log('[Supabase Sync Save Lead Success]', lead.id);
-        });
-      } catch (e) {
-        console.warn('[Supabase Sync] Falha ao salvar lead:', e);
+      // Preservar data de cadastro imutável
+      if (existing && existing.created_at) merged.created_at = existing.created_at;
+      if (!merged.entry_date) merged.entry_date = merged.created_at || nowIso;
+      if (!merged.created_by && existing) merged.created_by = existing.created_by;
+      if (!merged.created_by_name && existing) merged.created_by_name = existing.created_by_name;
+
+      this.ensureLeadOriginMetadata(merged);
+      if (!Array.isArray(merged.activities)) merged.activities = [];
+
+      if (existing && !options.silentAudit) {
+        const changes = [];
+        const stageLabels = { lead: 'Lead', mql: 'MQL', sql: 'SQL', opportunity: 'Oportunidade', customer: 'Cliente', lost: 'Perdido' };
+
+        if (existing.name !== merged.name) changes.push(`Nome: "${existing.name || '-'}" → "${merged.name || '-'}"`);
+        if (existing.email !== merged.email) changes.push(`E-mail: "${existing.email || '-'}" → "${merged.email || '-'}"`);
+        if ((existing.phone || '') !== (merged.phone || '')) changes.push(`Telefone: "${existing.phone || '-'}" → "${merged.phone || '-'}"`);
+        if ((existing.company || '') !== (merged.company || '')) changes.push(`Empresa: "${existing.company || '-'}" → "${merged.company || '-'}"`);
+        if (existing.lifecycle_stage !== merged.lifecycle_stage) {
+          changes.push(`Estágio: ${stageLabels[existing.lifecycle_stage] || existing.lifecycle_stage} → ${stageLabels[merged.lifecycle_stage] || merged.lifecycle_stage}`);
+        }
+        if (existing.source !== merged.source) changes.push(`Origem: ${existing.source} → ${merged.source}`);
+        if (Number(existing.score || 0) !== Number(merged.score || 0)) changes.push(`Score: ${existing.score || 0} → ${merged.score || 0} pts`);
+
+        const prevDay = (existing.entry_date || '').slice(0, 16);
+        const nextDay = (merged.entry_date || '').slice(0, 16);
+        if (prevDay !== nextDay && merged.entry_date) {
+          changes.push(`Data de entrada: ${this._formatPtDateTime(existing.entry_date)} → ${this._formatPtDateTime(merged.entry_date)}`);
+        }
+
+        if ((existing.assigned_to || null) !== (merged.assigned_to || null)) {
+          const prevOwner = this.getUserById(existing.assigned_to);
+          const nextOwner = this.getUserById(merged.assigned_to);
+          changes.push(`Responsável: ${prevOwner ? prevOwner.full_name : 'Sem responsável'} → ${nextOwner ? nextOwner.full_name : 'Sem responsável'}`);
+        }
+
+        const oldTagsStr = (existing.tags || []).join(', ');
+        const newTagsStr = (merged.tags || []).join(', ');
+        if (oldTagsStr !== newTagsStr) changes.push(`Tags: [${oldTagsStr || 'nenhuma'}] → [${newTagsStr}]`);
+
+        if (changes.length > 0) {
+          const summary = changes.join(' • ');
+          const actionType = existing.lifecycle_stage !== merged.lifecycle_stage
+            ? 'lead_stage_changed'
+            : (existing.assigned_to || null) !== (merged.assigned_to || null)
+              ? 'lead_assigned'
+              : 'lead_updated';
+
+          merged.activities.unshift({
+            id: 'act-' + Date.now() + '-edit',
+            type: actionType === 'lead_stage_changed' ? 'stage_change' : actionType === 'lead_assigned' ? 'assignment' : 'audit',
+            action_type: actionType,
+            title: actionType === 'lead_stage_changed'
+              ? 'Estágio atualizado'
+              : actionType === 'lead_assigned'
+                ? 'Responsável alterado'
+                : 'Dados do lead atualizados',
+            desc: summary,
+            text: summary,
+            user: actorName,
+            user_id: currentUser.id || null,
+            created_at: nowIso,
+            date: this._formatPtDateTime(nowIso)
+          });
+
+          this.logAction({
+            entityType: 'lead',
+            entityId: merged.id,
+            entityName: merged.name,
+            actionType,
+            title: actionType === 'lead_stage_changed'
+              ? 'Estágio do lead alterado'
+              : actionType === 'lead_assigned'
+                ? 'Responsável do lead alterado'
+                : 'Lead editado',
+            description: summary,
+            metadata: { changes }
+          });
+        }
       }
+
+      merged.custom_fields = {
+        ...(merged.custom_fields && typeof merged.custom_fields === 'object' ? merged.custom_fields : {}),
+        entry_date: merged.entry_date,
+        created_by: merged.created_by || null,
+        created_by_name: merged.created_by_name || '',
+        assigned_to: merged.assigned_to || null,
+        activities: merged.activities.slice(0, 100)
+      };
+
+      if (idx !== -1) data.leads[idx] = merged;
+      else data.leads.unshift(merged);
+      lead = merged;
     }
+
+    this.saveData(data);
+    this._syncLeadToCloud(lead, tenantId);
 
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('leads-synced', { detail: data.leads }));
@@ -1272,11 +1805,77 @@ class LocalCRMStore {
     return lead;
   }
 
-  deleteLead(id) {
+  assignLead(leadId, assigneeId = null) {
     const data = this.getData();
-    data.leads = data.leads.filter(l => l.id !== id);
-    data.deals = data.deals.filter(d => d.lead_id !== id);
+    const rawLead = (data.leads || []).find(l => l.id === leadId);
+    if (!rawLead) return null;
+
+    const hydrated = this._hydrateLeadRecord(rawLead);
+    const normalizedAssignee = assigneeId || null;
+    if ((hydrated.assigned_to || null) === normalizedAssignee) return hydrated;
+
+    const currentUser = this.getUser() || {};
+    const canAssignOthers = this.canAccess('assign_leads');
+    if (!canAssignOthers && normalizedAssignee !== currentUser.id) {
+      return null;
+    }
+
+    const updatedLead = this.saveLead({ ...hydrated, assigned_to: normalizedAssignee });
+
+    // Atualizar também deals vinculados que estavam sem responsável
+    let dealsTouched = false;
+    (data.deals || []).forEach(d => {
+      if (d.lead_id === leadId && (!d.assigned_to || d.assigned_to === hydrated.assigned_to)) {
+        d.assigned_to = normalizedAssignee;
+        dealsTouched = true;
+        if (supabaseClient) {
+          supabaseClient.from('deals').update({ assigned_to: normalizedAssignee, updated_at: new Date().toISOString() }).eq('id', d.id).then();
+        }
+      }
+    });
+    if (dealsTouched) {
+      const freshData = this.getData();
+      freshData.deals = (freshData.deals || []).map(d => {
+        if (d.lead_id === leadId && (!d.assigned_to || d.assigned_to === hydrated.assigned_to)) {
+          return { ...d, assigned_to: normalizedAssignee };
+        }
+        return d;
+      });
+      this.saveData(freshData);
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('deals-synced'));
+    }
+
+    return updatedLead;
+  }
+
+  claimLead(leadId) {
+    const currentUser = this.getUser();
+    if (!currentUser || !currentUser.id) return null;
+    return this.assignLead(leadId, currentUser.id);
+  }
+
+  deleteLead(id) {
+    if (!this.canAccess('delete_lead')) {
+      console.warn('[RBAC] Usuário sem permissão para excluir leads.');
+      return false;
+    }
+
+    const data = this.getData();
+    const targetLead = (data.leads || []).find(l => l.id === id);
+    data.leads = (data.leads || []).filter(l => l.id !== id);
+    data.deals = (data.deals || []).filter(d => d.lead_id !== id);
     this.saveData(data);
+
+    if (targetLead) {
+      this.logAction({
+        entityType: 'lead',
+        entityId: id,
+        entityName: targetLead.name || id,
+        actionType: 'lead_deleted',
+        title: 'Lead excluído',
+        description: `${targetLead.name || 'Contato'} (${targetLead.email || 'sem e-mail'}) removido da base.`
+      });
+    }
 
     if (supabaseClient) {
       try {
@@ -1286,36 +1885,95 @@ class LocalCRMStore {
         console.warn('[Supabase Sync] Falha ao deletar lead:', e);
       }
     }
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('leads-synced', { detail: data.leads }));
+    }
+    return true;
   }
 
   addLeadActivity(leadId, activity) {
     const data = this.getData();
-    const lead = data.leads.find(l => l.id === leadId);
+    const lead = (data.leads || []).find(l => l.id === leadId);
     if (lead) {
-      if (!lead.activities) lead.activities = [];
-      activity.id = 'act-' + Date.now();
-      activity.date = new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-      lead.activities.unshift(activity);
+      const currentUser = this.getUser() || {};
+      const actorName = activity.user || currentUser.full_name || 'Atendente';
+      const nowIso = activity.created_at || new Date().toISOString();
+      const bodyText = activity.desc || activity.text || '';
+
+      if (!Array.isArray(lead.activities)) {
+        lead.activities = Array.isArray(lead.custom_fields?.activities) ? [...lead.custom_fields.activities] : [];
+      }
+
+      const normalizedAct = {
+        ...activity,
+        id: activity.id || ('act-' + Date.now() + '-' + Math.random().toString(36).slice(2, 5)),
+        desc: bodyText,
+        text: bodyText,
+        user: actorName,
+        user_id: activity.user_id || currentUser.id || null,
+        created_at: nowIso,
+        date: activity.date || this._formatPtDateTime(nowIso)
+      };
+
+      lead.activities.unshift(normalizedAct);
+      if (!lead.custom_fields || typeof lead.custom_fields !== 'object') lead.custom_fields = {};
+      lead.custom_fields.activities = lead.activities.slice(0, 100);
       this.saveData(data);
+
+      this._syncLeadToCloud(this._hydrateLeadRecord(lead), lead.tenant_id || this.getActiveTenantId());
+
+      this.logAction({
+        entityType: 'lead',
+        entityId: lead.id,
+        entityName: lead.name,
+        actionType: normalizedAct.type === 'whatsapp' ? 'whatsapp_message' : (normalizedAct.type === 'stage_change' ? 'lead_stage_changed' : 'lead_activity'),
+        title: normalizedAct.title || 'Atividade registrada',
+        description: bodyText ? `${lead.name}: ${bodyText}` : `Atividade em ${lead.name}`,
+        metadata: { activity_type: normalizedAct.type, actor: actorName }
+      });
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('leads-synced', { detail: data.leads }));
+      }
     }
     return lead;
   }
 
-  getDeals() {
+  getDeals({ ignoreScope = false } = {}) {
     const tenantId = this.getActiveTenantId();
-    const allDeals = this.getData().deals || [];
-    return allDeals.filter(d => d.tenant_id === tenantId);
+    const allDeals = (this.getData().deals || []).filter(d => d.tenant_id === tenantId);
+
+    if (!ignoreScope && !this.canAccess('view_all_leads')) {
+      const currentUser = this.getUser() || {};
+      const visibleLeadIds = new Set(this.getLeads().map(l => l.id));
+      return allDeals.filter(d =>
+        !d.assigned_to ||
+        d.assigned_to === currentUser.id ||
+        (d.lead_id && visibleLeadIds.has(d.lead_id))
+      );
+    }
+
+    return allDeals;
   }
 
   saveDeal(deal) {
     const data = this.getData();
     const tenantId = this.getActiveTenantId();
-
-    // Ensure tenant's default pipeline & stages are initialized and persisted
+    const currentUser = this.getUser() || {};
     const stages = this.getStages();
     const tenantPipeId = 'pipe-' + tenantId;
 
-    if (!deal.id) {
+    if (!deal.assigned_to && deal.lead_id) {
+      const linkedLead = (data.leads || []).find(l => l.id === deal.lead_id);
+      if (linkedLead && linkedLead.assigned_to) deal.assigned_to = linkedLead.assigned_to;
+    }
+    if (!deal.assigned_to) {
+      deal.assigned_to = currentUser.id || null;
+    }
+
+    const isNew = !deal.id;
+    if (isNew) {
       deal.id = 'deal-' + Date.now();
       deal.tenant_id = tenantId;
       deal.pipeline_id = tenantPipeId;
@@ -1325,11 +1983,29 @@ class LocalCRMStore {
 
       this.addNotification({
         title: 'Nova Oportunidade',
-        message: `${deal.title} no valor de R$ ${parseFloat(deal.value).toLocaleString('pt-BR')} foi criada.`
+        message: `${deal.title} no valor de R$ ${(parseFloat(deal.value) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} foi criada.`
       });
+
+      this.logAction({
+        entityType: 'deal',
+        entityId: deal.id,
+        entityName: deal.title,
+        actionType: 'deal_created',
+        title: 'Oportunidade criada no funil',
+        description: `${deal.title} — Valor: R$ ${(parseFloat(deal.value) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}`,
+        metadata: { lead_id: deal.lead_id, stage_id: deal.stage_id, value: deal.value }
+      });
+
+      if (deal.lead_id) {
+        this.addLeadActivity(deal.lead_id, {
+          type: 'stage_change',
+          title: 'Nova oportunidade criada',
+          desc: `${deal.title} (R$ ${(parseFloat(deal.value) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })})`
+        });
+      }
     } else {
       deal.pipeline_id = deal.pipeline_id || tenantPipeId;
-      const idx = data.deals.findIndex(d => d.id === deal.id);
+      const idx = (data.deals || []).findIndex(d => d.id === deal.id);
       if (idx !== -1) data.deals[idx] = { ...data.deals[idx], ...deal };
     }
     this.saveData(data);
@@ -1340,7 +2016,6 @@ class LocalCRMStore {
           id: tenantPipeId, tenant_id: tenantId, name: 'Funil de Vendas Inbound', is_default: true
         };
 
-        // Guarantee parent pipeline and stages exist in Supabase BEFORE inserting deal
         supabaseClient.from('pipelines').upsert([tenantPipe]).then(() => {
           if (stages && stages.length > 0) {
             supabaseClient.from('pipeline_stages').upsert(stages).then(() => {
@@ -1352,11 +2027,11 @@ class LocalCRMStore {
                 stage_id: deal.stage_id,
                 title: deal.title,
                 value: parseFloat(deal.value) || 0,
-                status: deal.status || 'open'
+                status: deal.status || 'open',
+                assigned_to: deal.assigned_to || null
               };
               supabaseClient.from('deals').upsert([payload]).then(({ error }) => {
                 if (error) console.warn('[Supabase Sync Deal Error]', error);
-                else console.log('[Supabase Sync Deal Success]', deal.id);
               });
             });
           }
@@ -1366,6 +2041,10 @@ class LocalCRMStore {
       }
     }
 
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('deals-synced', { detail: data.deals }));
+    }
+
     return deal;
   }
 
@@ -1373,31 +2052,66 @@ class LocalCRMStore {
     const data = this.getData();
     const deal = (data.deals || []).find(d => d.id === dealId);
     if (deal) {
+      const stages = this.getStages();
+      const oldStage = stages.find(s => s.id === deal.stage_id);
+      const newStage = stages.find(s => s.id === newStageId);
+
       deal.stage_id = newStageId;
-      if (newStageId === 'stage-5' || newStageId.includes('won')) {
+      if (newStageId === 'stage-5' || newStageId.includes('won') || (newStage && /fechado|ganho|assinado|concluído/i.test(newStage.name))) {
         deal.status = 'won';
       } else if (newStageId === 'stage-lost' || newStageId.includes('lost')) {
         deal.status = 'lost';
+      } else {
+        deal.status = 'open';
       }
       this.saveData(data);
 
+      const moveDesc = `${deal.title}: ${oldStage ? oldStage.name : deal.stage_id} → ${newStage ? newStage.name : (newStageId === 'stage-lost' ? 'Perdido' : newStageId)}`;
+      this.logAction({
+        entityType: 'deal',
+        entityId: deal.id,
+        entityName: deal.title,
+        actionType: 'deal_stage_moved',
+        title: 'Oportunidade movida de etapa',
+        description: moveDesc,
+        metadata: { from_stage: oldStage?.name || deal.stage_id, to_stage: newStage?.name || newStageId, status: deal.status }
+      });
+
+      if (deal.lead_id) {
+        this.addLeadActivity(deal.lead_id, {
+          type: 'stage_change',
+          title: 'Movimentação no funil (Kanban)',
+          desc: moveDesc
+        });
+      }
+
       if (supabaseClient) {
         try {
-          supabaseClient.from('deals').update({ 
-            stage_id: newStageId, 
+          supabaseClient.from('deals').update({
+            stage_id: newStageId,
             status: deal.status,
-            updated_at: new Date().toISOString() 
+            updated_at: new Date().toISOString()
           }).eq('id', dealId).then();
         } catch (e) {
           console.warn('[Supabase Sync] Falha ao mover etapa no Supabase:', e);
         }
+      }
+
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('deals-synced', { detail: data.deals }));
       }
     }
     return deal;
   }
 
   async deleteDeal(id) {
+    if (!this.canAccess('delete_deal')) {
+      console.warn('[RBAC] Usuário sem permissão para excluir oportunidades.');
+      return false;
+    }
+
     const data = this.getData();
+    const targetDeal = (data.deals || []).find(d => d.id === id);
     if (!data.deleted_deal_ids) data.deleted_deal_ids = [];
     if (!data.deleted_deal_ids.includes(id)) {
       data.deleted_deal_ids.push(id);
@@ -1405,11 +2119,21 @@ class LocalCRMStore {
     data.deals = (data.deals || []).filter(d => d.id !== id);
     this.saveData(data);
 
+    if (targetDeal) {
+      this.logAction({
+        entityType: 'deal',
+        entityId: id,
+        entityName: targetDeal.title || id,
+        actionType: 'deal_deleted',
+        title: 'Oportunidade excluída',
+        description: `${targetDeal.title || 'Negócio'} (R$ ${(parseFloat(targetDeal.value) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}) removido.`
+      });
+    }
+
     if (supabaseClient) {
       try {
         const { error } = await supabaseClient.from('deals').delete().eq('id', id);
         if (error) console.warn('[Supabase Sync Delete Deal Error]', error);
-        else console.log('[Supabase Sync Delete Deal Success]', id);
       } catch (e) {
         console.warn('[Supabase Sync] Falha ao deletar oportunidade:', e);
       }
@@ -1418,6 +2142,7 @@ class LocalCRMStore {
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('deals-synced', { detail: data.deals }));
     }
+    return true;
   }
 
   getStages() {
@@ -2354,17 +3079,23 @@ class LocalCRMStore {
       phone: chat.phone || '',
       email: '',
       company: chat.company || 'Contato via WhatsApp',
-      source: 'WhatsApp',
+      source: 'Orgânico',
+      tags: ['Orgânico', 'WhatsApp'],
       score: 40,
       lifecycle_stage: 'lead',
+      entry_date: new Date().toISOString(),
+      assigned_to: (this.getUser() || {}).id || null,
       activities: [
         {
           id: 'act-' + Date.now(),
           type: 'whatsapp',
           title: `Lead gerado via WhatsApp${channelInfo}`,
+          desc: `Iniciou conversa pelo WhatsApp com a mensagem: "${chat.last_message || ''}"`,
           text: `Iniciou conversa pelo WhatsApp com a mensagem: "${chat.last_message || ''}"`,
           date: new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          user: 'Sistema WhatsApp'
+          created_at: new Date().toISOString(),
+          user: (this.getUser() || {}).full_name || 'Sistema WhatsApp',
+          user_id: (this.getUser() || {}).id || null
         }
       ]
     };

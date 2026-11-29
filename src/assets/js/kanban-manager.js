@@ -5,17 +5,23 @@
 
 class KanbanManager {
   constructor() {
+    this.originFilter = 'all';
+    this.ownerFilter = 'all';
     this.init();
   }
 
   init() {
     if (document.readyState === 'loading') {
       document.addEventListener('DOMContentLoaded', () => {
+        this.applyPermissionsUI();
+        this.populateOwnerFilter();
         this.renderKanbanBoard();
         this.bindEvents();
         this.setupLeadSearch();
       });
     } else {
+      this.applyPermissionsUI();
+      this.populateOwnerFilter();
       this.renderKanbanBoard();
       this.bindEvents();
       this.setupLeadSearch();
@@ -26,9 +32,59 @@ class KanbanManager {
       this.renderKanbanBoard();
       this.setupLeadSearch();
     });
+    window.addEventListener('profile-synced', () => {
+      this.applyPermissionsUI();
+      this.populateOwnerFilter();
+      this.renderKanbanBoard();
+    });
+  }
+
+  applyPermissionsUI() {
+    if (!window.crmStore) return;
+    const canManageStages = window.crmStore.canAccess('manage_stages');
+    const tplBtn = document.getElementById('kanban-templates-btn');
+    const stageBtn = document.getElementById('kanban-new-stage-btn');
+    if (tplBtn) tplBtn.classList.toggle('d-none', !canManageStages);
+    if (stageBtn) stageBtn.classList.toggle('d-none', !canManageStages);
+  }
+
+  populateOwnerFilter() {
+    const ownerEl = document.getElementById('kanban-owner-filter');
+    if (!ownerEl || !window.crmStore) return;
+    const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
+    const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
+    const canViewAll = window.crmStore.canAccess('view_all_leads');
+    const members = window.crmStore.getTeamMembers();
+    const prev = ownerEl.value || this.ownerFilter || 'all';
+
+    let html = `
+      <option value="all">${canViewAll ? 'Todos os Responsáveis' : 'Todos Visíveis'}</option>
+      <option value="mine">Meus Negócios</option>
+      <option value="unassigned">Sem Responsável</option>
+    `;
+    if (canViewAll) {
+      html += members.map(m => `<option value="${escAttr(m.id)}">${esc(m.full_name)}</option>`).join('');
+    }
+    ownerEl.innerHTML = html;
+    ownerEl.value = [...ownerEl.options].some(o => o.value === prev) ? prev : 'all';
   }
 
   bindEvents() {
+    const originEl = document.getElementById('kanban-origin-filter');
+    if (originEl) {
+      originEl.addEventListener('change', (e) => {
+        this.originFilter = e.target.value;
+        this.renderKanbanBoard();
+      });
+    }
+
+    const ownerEl = document.getElementById('kanban-owner-filter');
+    if (ownerEl) {
+      ownerEl.addEventListener('change', (e) => {
+        this.ownerFilter = e.target.value;
+        this.renderKanbanBoard();
+      });
+    }
     const dealForm = document.getElementById('new-deal-form');
     if (dealForm) {
       dealForm.addEventListener('submit', (e) => {
@@ -240,8 +296,24 @@ class KanbanManager {
     if (!boardContainer) return;
 
     const stages = window.crmStore.getStages();
-    const deals = window.crmStore.getDeals();
+    const allDeals = window.crmStore.getDeals();
     const leads = window.crmStore.getLeads();
+    const currentUser = window.crmStore.getUser() || {};
+    const canDeleteDeal = window.crmStore.canAccess('delete_deal');
+    const canManageStages = window.crmStore.canAccess('manage_stages');
+
+    const deals = allDeals.filter(d => {
+      const lead = leads.find(l => l.id === d.lead_id);
+      if (this.originFilter !== 'all') {
+        const src = lead ? lead.source : '';
+        if (src !== this.originFilter) return false;
+      }
+      const dealOwner = d.assigned_to || (lead && lead.assigned_to) || null;
+      if (this.ownerFilter === 'mine') return dealOwner === currentUser.id;
+      if (this.ownerFilter === 'unassigned') return !dealOwner;
+      if (this.ownerFilter !== 'all') return dealOwner === this.ownerFilter;
+      return true;
+    });
 
     const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
     const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
@@ -269,11 +341,16 @@ class KanbanManager {
       const safeStageColor = /^#[0-9a-fA-F]{6}$/.test(stage.color || '') ? stage.color : '#143E2B';
 
       const cardsHtml = stageDeals.map(deal => {
-        const lead = leads.find(l => l.id === deal.lead_id) || { name: 'Contato não associado', company: '' };
+        const lead = leads.find(l => l.id === deal.lead_id) || { name: 'Contato não associado', company: '', source: 'Orgânico' };
         const safeDealId = escAttr(deal.id);
         const safeDealTitle = esc(deal.title);
         const stageProgressMap = { 'stage-1': 20, 'stage-2': 40, 'stage-3': 60, 'stage-4': 80, 'stage-5': 100 };
         const progressPct = stageProgressMap[stage.id] || 50;
+
+        const originMeta = window.crmStore.getOriginTagMeta(lead.source || 'Orgânico');
+        const ownerId = deal.assigned_to || lead.assigned_to || null;
+        const owner = ownerId ? window.crmStore.getUserById(ownerId) : null;
+        const entryDateStr = new Date(lead.entry_date || deal.created_at).toLocaleDateString('pt-BR');
 
         const moveStageMenuItems = stages
           .filter(s => s.id !== stage.id)
@@ -292,8 +369,11 @@ class KanbanManager {
                ondragend="window.kanbanManager.handleDragEnd(event)"
                id="deal-card-${safeDealId}">
             <div class="card-body p-3">
-              <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
-                <span class="badge bg-light-primary text-primary fw-semibold text-truncate" style="max-width: 140px;">${esc(lead.company || 'Empresa')}</span>
+              <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                <span class="mq-origin-badge" style="color:${originMeta.color}; background-color:${originMeta.bg}; border-color:${originMeta.border};">
+                  <i class="ti ${originMeta.icon}" aria-hidden="true"></i>
+                  <span>${esc(originMeta.label)}</span>
+                </span>
                 <div class="d-flex align-items-center gap-1">
                   <span class="fw-bold text-success fs-3 text-nowrap">R$ ${(parseFloat(deal.value) || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</span>
                   <button type="button"
@@ -307,14 +387,17 @@ class KanbanManager {
               </div>
 
               <h6 class="card-title fw-bold mb-1 fs-3 text-dark">${safeDealTitle}</h6>
-              <p class="text-muted fs-2 mb-2"><i class="ti ti-user me-1" aria-hidden="true"></i> ${esc(lead.name)}</p>
+              <p class="text-muted fs-2 mb-1 text-truncate"><i class="ti ti-user me-1" aria-hidden="true"></i> ${esc(lead.name)}${lead.company ? ` • ${esc(lead.company)}` : ''}</p>
+              <div class="mb-2">
+                ${owner ? `<span class="mq-owner-pill fs-1"><span class="mq-owner-avatar" aria-hidden="true">${esc((owner.full_name || 'U').charAt(0).toUpperCase())}</span><span class="text-truncate">${esc(owner.full_name)}</span></span>` : '<span class="badge bg-warning-subtle text-warning border border-warning fs-1">Sem responsável</span>'}
+              </div>
 
               <div class="hs-deal-progress mb-2">
                 <div class="hs-deal-progress-bar" style="width: ${progressPct}%;"></div>
               </div>
               
               <div class="d-flex align-items-center justify-content-between pt-2 border-top">
-                <small class="text-muted fs-1"><i class="ti ti-calendar me-1" aria-hidden="true"></i> ${new Date(deal.created_at).toLocaleDateString('pt-BR')}</small>
+                <small class="text-muted fs-1" title="Data de entrada"><i class="ti ti-calendar me-1" aria-hidden="true"></i> ${esc(entryDateStr)}</small>
                 <div class="d-flex align-items-center gap-1">
                   <button type="button" class="btn btn-sm btn-light-success text-success p-1 rounded-circle" onclick="window.kanbanManager.openWhatsAppModal('${safeDealId}', '${escAttr(deal.lead_id)}')" title="Enviar WhatsApp Rápido" aria-label="Enviar WhatsApp rápido para ${escAttr(lead.name)}">
                     <i class="ti ti-brand-whatsapp fs-4" aria-hidden="true"></i>
@@ -327,8 +410,7 @@ class KanbanManager {
                       ${moveStageMenuItems ? `<li class="dropdown-header fs-1 text-uppercase">Mover para etapa</li>${moveStageMenuItems}<li><hr class="dropdown-divider"></li>` : ''}
                       <li><button type="button" class="dropdown-item text-success" onclick="window.kanbanManager.markDealStatus('${safeDealId}', 'stage-5')"><i class="ti ti-trophy me-2" aria-hidden="true"></i>Marcar Ganho</button></li>
                       <li><button type="button" class="dropdown-item text-warning" onclick="window.kanbanManager.markDealStatus('${safeDealId}', 'stage-lost')"><i class="ti ti-x me-2" aria-hidden="true"></i>Marcar Perdido</button></li>
-                      <li><hr class="dropdown-divider"></li>
-                      <li><button type="button" class="dropdown-item text-danger" onclick="window.kanbanManager.deleteDealPrompt('${safeDealId}')"><i class="ti ti-trash me-2" aria-hidden="true"></i>Excluir Oportunidade</button></li>
+                      ${canDeleteDeal ? `<li><hr class="dropdown-divider"></li><li><button type="button" class="dropdown-item text-danger" onclick="window.kanbanManager.deleteDealPrompt('${safeDealId}')"><i class="ti ti-trash me-2" aria-hidden="true"></i>Excluir Oportunidade</button></li>` : ''}
                     </ul>
                   </div>
                 </div>
@@ -352,16 +434,17 @@ class KanbanManager {
                 <span class="badge bg-white text-dark border px-2 py-1">${stageDeals.length}</span>
               </div>
 
-              <!-- DROPDOWN DE EDICAO DE ETAPA -->
-              <div class="dropdown">
-                <button type="button" class="btn btn-sm btn-light p-1" data-bs-toggle="dropdown" aria-label="Opções da coluna ${escAttr(stage.name)}">
-                  <i class="ti ti-dots-vertical" aria-hidden="true"></i>
-                </button>
-                <ul class="dropdown-menu dropdown-menu-end fs-2">
-                  <li><button type="button" class="dropdown-item js-rename-stage-btn" data-stage-id="${safeStageId}" data-stage-name="${escAttr(stage.name)}"><i class="ti ti-edit me-1" aria-hidden="true"></i> Renomear Coluna</button></li>
-                  <li><button type="button" class="dropdown-item text-danger" onclick="window.kanbanManager.deleteStage('${safeStageId}')"><i class="ti ti-trash me-1" aria-hidden="true"></i> Excluir Coluna</button></li>
-                </ul>
-              </div>
+              ${canManageStages ? `
+                <div class="dropdown">
+                  <button type="button" class="btn btn-sm btn-light p-1" data-bs-toggle="dropdown" aria-label="Opções da coluna ${escAttr(stage.name)}">
+                    <i class="ti ti-dots-vertical" aria-hidden="true"></i>
+                  </button>
+                  <ul class="dropdown-menu dropdown-menu-end fs-2">
+                    <li><button type="button" class="dropdown-item js-rename-stage-btn" data-stage-id="${safeStageId}" data-stage-name="${escAttr(stage.name)}"><i class="ti ti-edit me-1" aria-hidden="true"></i> Renomear Coluna</button></li>
+                    <li><button type="button" class="dropdown-item text-danger" onclick="window.kanbanManager.deleteStage('${safeStageId}')"><i class="ti ti-trash me-1" aria-hidden="true"></i> Excluir Coluna</button></li>
+                  </ul>
+                </div>
+              ` : ''}
             </div>
 
             <div class="mb-3 fs-2 text-muted fw-semibold">
