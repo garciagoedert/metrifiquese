@@ -561,6 +561,14 @@ class AnalyticsManager {
     set('stat-lost-deals', stats.lostDeals + ' perdidos');
   }
 
+  getPrimaryColor() {
+    try {
+      const val = getComputedStyle(document.documentElement).getPropertyValue('--theme-primary').trim();
+      if (val && /^#[0-9a-fA-F]{3,8}$/.test(val)) return val;
+    } catch (_) {}
+    return '#143E2B';
+  }
+
   // ── EVOLUÇÃO DE ENTRADA DE LEADS (POR ENTRY_DATE) ─────────────────────
   renderLeadsTimelineChart(precomputedStats = null) {
     const chartEl = document.getElementById('leads-timeline-chart');
@@ -570,6 +578,7 @@ class AnalyticsManager {
     const leads = stats.leads || [];
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const axisColor = isDark ? '#A1A1AA' : '#52525B';
+    const primaryColor = this.getPrimaryColor();
 
     const startMs = this.parseLocalStartMs(this.filters.startDate);
     const endMs = this.parseLocalEndMs(this.filters.endDate);
@@ -624,7 +633,7 @@ class AnalyticsManager {
     this.charts.timeline = new ApexCharts(chartEl, {
       series: [{ name: 'Leads Entrantes', data: values }],
       chart: { type: 'area', height: 295, fontFamily: "'Plus Jakarta Sans', sans-serif", toolbar: { show: false } },
-      colors: ['#143E2B'],
+      colors: [primaryColor],
       stroke: { curve: 'smooth', width: 3 },
       fill: { type: 'gradient', gradient: { shadeIntensity: 1, opacityFrom: 0.38, opacityTo: 0.04 } },
       dataLabels: { enabled: false },
@@ -652,6 +661,7 @@ class AnalyticsManager {
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const axisColor = isDark ? '#A1A1AA' : '#52525B';
     const headingAxisColor = isDark ? '#FAFAFA' : '#09090B';
+    const primaryColor = this.getPrimaryColor();
 
     if (this.charts.funnel) { try { this.charts.funnel.destroy(); } catch (e) {} }
 
@@ -659,7 +669,7 @@ class AnalyticsManager {
       series: [{ name: 'Contatos', data: [stats.totalLeads, stats.mqlCount, stats.sqlCount, stats.oppCount, stats.customerCount] }],
       chart: { type: 'bar', height: 300, fontFamily: "'Plus Jakarta Sans', sans-serif", toolbar: { show: false } },
       plotOptions: { bar: { borderRadius: 8, horizontal: true, distributed: true, barHeight: '58%' } },
-      colors: ['#143E2B', '#2563EB', '#D97706', '#7C3AED', '#15803D'],
+      colors: [primaryColor, '#2563EB', '#D97706', '#7C3AED', '#15803D'],
       dataLabels: {
         enabled: true,
         style: { fontSize: '12px', fontWeight: 700, colors: ['#FFF'] },
@@ -835,6 +845,7 @@ class AnalyticsManager {
 
     const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
     const axisColor = isDark ? '#A1A1AA' : '#52525B';
+    const primaryColor = this.getPrimaryColor();
 
     if (this.charts.revenue) { try { this.charts.revenue.destroy(); } catch (e) {} }
 
@@ -844,7 +855,7 @@ class AnalyticsManager {
         { name: 'Receita Ganha (R$)', data: wonByMonth }
       ],
       chart: { type: 'area', height: 320, fontFamily: "'Plus Jakarta Sans', sans-serif", toolbar: { show: false } },
-      colors: ['#18181B', '#143E2B'],
+      colors: ['#18181B', primaryColor],
       stroke: { curve: 'smooth', width: 3 },
       fill: { type: 'gradient', gradient: { shadeIntensity: 1, opacityFrom: 0.4, opacityTo: 0.05 } },
       xaxis: {
@@ -948,26 +959,28 @@ class AnalyticsManager {
     if (!container) return;
 
     const insights = this.generateBusinessInsights(precomputedStats);
+    const primaryColor = this.getPrimaryColor();
     container.innerHTML = insights.map(i => {
-      const bgMap = {
-        warning: 'bg-light-warning border-warning text-warning-emphasis',
-        success: 'bg-light-success border-success text-success-emphasis',
-        info: 'bg-light-primary border-primary text-primary-emphasis'
+      const borderColorMap = {
+        warning: '#D97706',
+        success: '#15803D',
+        info: primaryColor
       };
       const iconMap = {
-        warning: 'text-warning bg-warning bg-opacity-10',
-        success: 'text-success bg-success bg-opacity-10',
-        info: 'text-primary bg-primary bg-opacity-10'
+        warning: 'bg-light-warning text-warning',
+        success: 'bg-light-success text-success',
+        info: 'bg-light-primary text-primary'
       };
+      const accent = borderColorMap[i.type] || primaryColor;
 
       return `
         <div class="col-md-6 col-lg-4 mb-3">
-          <div class="card border shadow-sm h-100 p-3 ${bgMap[i.type] || ''}">
+          <div class="card bg-white border shadow-sm h-100 p-3" style="border-left: 4px solid ${accent} !important;">
             <div class="d-flex align-items-start gap-3">
-              <div class="p-2 rounded-circle ${iconMap[i.type] || ''}">
-                <i class="ti ${i.icon} fs-6" aria-hidden="true"></i>
+              <div class="p-2 rounded-circle d-inline-flex align-items-center justify-content-center flex-shrink-0 ${iconMap[i.type] || 'bg-light-primary text-primary'}" style="width: 40px; height: 40px;">
+                <i class="ti ${i.icon} fs-5" aria-hidden="true"></i>
               </div>
-              <div>
+              <div class="min-w-0">
                 <h6 class="fw-bold mb-1 text-dark">${i.title}</h6>
                 <p class="fs-2 mb-0 text-muted" style="line-height: 1.5;">${i.description}</p>
               </div>

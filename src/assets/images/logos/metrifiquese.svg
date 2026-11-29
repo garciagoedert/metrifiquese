@@ -1,10 +1,10 @@
 <svg width="240" height="40" viewBox="0 0 240 40" fill="none" xmlns="http://www.w3.org/2000/svg">
   <style>
     @import url('https://fonts.googleapis.com/css2?family=Alfa+Slab+One&amp;family=Plus+Jakarta+Sans:wght@900&amp;display=swap');
-    .text-metrifique { font-family: 'Alfa Slab One', serif, cursive; fill: #22C55E; font-size: 25px; }
-    .text-se { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 900; fill: #FFFFFF; font-size: 25px; }
-    .badge-bg { fill: #1E3A2B; }
-    .badge-m { font-family: 'Alfa Slab One', serif, cursive; fill: #22C55E; font-size: 19px; }
+    .text-metrifique { font-family: 'Alfa Slab One', serif, cursive; fill: #143E2B; font-size: 25px; }
+    .text-se { font-family: 'Plus Jakarta Sans', sans-serif; font-weight: 900; fill: #18181B; font-size: 25px; }
+    .badge-bg { fill: #143E2B; }
+    .badge-m { font-family: 'Alfa Slab One', serif, cursive; fill: #FFFFFF; font-size: 19px; }
   </style>
   <circle cx="18" cy="20" r="16" class="badge-bg"/>
   <text x="18" y="26" text-anchor="middle" class="badge-m">M</text>

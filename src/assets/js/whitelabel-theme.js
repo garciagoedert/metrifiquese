@@ -56,7 +56,7 @@ class WhitelabelThemeEngine {
     }
     const toLinear = (c) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
     const luminance = 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
-    return luminance > 0.17913 ? '#09090B' : '#FFFFFF';
+    return luminance > 0.46 ? '#09090B' : '#FFFFFF';
   }
 
   applyThemeTokens(primaryColor, logoUrl, tenantName) {
@@ -115,25 +115,43 @@ class WhitelabelThemeEngine {
         box-shadow: none !important;
         transition: width 0.25s ease, left 0.25s ease !important;
       }
+      .left-sidebar .scroll-sidebar {
+        padding: 0 14px !important;
+      }
       .sidebar-nav ul .sidebar-item {
         margin-bottom: 4px;
+        width: 100%;
       }
       .sidebar-nav ul .sidebar-link {
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding: 10px 14px;
+        gap: 10px;
+        width: 100%;
+        box-sizing: border-box;
+        overflow: hidden;
+        padding: 10px 12px;
         color: var(--mq-muted, #52525B) !important;
         font-weight: 600;
-        font-size: 0.88rem;
+        font-size: 0.855rem;
         border-radius: 10px !important;
         transition: background-color 0.2s ease, color 0.2s ease;
         text-decoration: none;
       }
+      .sidebar-nav ul .sidebar-link > span:first-child {
+        display: inline-flex;
+        align-items: center;
+        flex-shrink: 0;
+      }
+      .sidebar-nav ul .sidebar-link .hide-menu {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
       .sidebar-nav ul .sidebar-link i {
-        font-size: 1.25rem;
+        font-size: 1.2rem;
         color: var(--mq-muted, #52525B);
-        transition: transform 0.2s ease, color 0.2s ease;
+        transition: color 0.2s ease;
       }
       .sidebar-nav ul .sidebar-link:hover {
         background-color: var(--mq-surface-subtle, #F4F4F5) !important;
@@ -141,11 +159,6 @@ class WhitelabelThemeEngine {
       }
       .sidebar-nav ul .sidebar-link:hover i {
         color: var(--theme-primary-text, var(--theme-primary)) !important;
-      }
-      @media (prefers-reduced-motion: no-preference) {
-        .sidebar-nav ul .sidebar-link:hover i {
-          transform: translateX(3px);
-        }
       }
       .sidebar-nav ul .sidebar-item.selected > .sidebar-link {
         background: var(--theme-primary) !important;
@@ -193,8 +206,8 @@ class WhitelabelThemeEngine {
 
     const isDarkTheme = document.documentElement.getAttribute('data-theme') === 'dark';
     let resolvedLogo = window.mqSecurity ? window.mqSecurity.safeUrl(logoUrl, '') : logoUrl;
-    if (resolvedLogo && (resolvedLogo.endsWith('logoblack.png') || resolvedLogo.endsWith('logowhite.png'))) {
-      resolvedLogo = resolvedLogo.replace(/logo(?:black|white)\.png$/, isDarkTheme ? 'logowhite.png' : 'logoblack.png');
+    if (!resolvedLogo || resolvedLogo.endsWith('metrifiquese.svg') || resolvedLogo.endsWith('logoblack.png') || resolvedLogo.endsWith('logowhite.png')) {
+      resolvedLogo = isDarkTheme ? '../assets/images/logos/logowhite.png' : '../assets/images/logos/logoblack.png';
     }
     const logoImgs = document.querySelectorAll('.logo-img img, .brand-logo img, .hs-brand-logo');
     logoImgs.forEach((img) => {
