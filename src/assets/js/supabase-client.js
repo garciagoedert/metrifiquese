@@ -120,6 +120,7 @@ const INITIAL_DEMO_DATA = {
 
 class LocalCRMStore {
   constructor() {
+    this._recentRoleMutations = new Map();
     this.initStore();
     this.requireAuth();
     this.initSupabaseAuthListener();
@@ -355,26 +356,53 @@ class LocalCRMStore {
     }
   }
 
-  async syncLocalUsersToCloud() {
+  _resolveProfileCrmRole(p) {
+    if (!p || typeof p !== 'object') return 'vendedor';
+    const emailLower = String(p.email || '').toLowerCase();
+    if (p.is_super_admin || emailLower === 'paulo@southsea.com.br') return 'admin';
+
+    const rawCrm = String(p.crm_role || '').toLowerCase().trim();
+    if (rawCrm === 'admin' || rawCrm === 'gestor') return rawCrm;
+
+    const r = String(p.role || '').toLowerCase();
+    if (r.includes('gestor') || (r.includes('administra') && !r.includes('administrador'))) return 'gestor';
+    if (r.includes('administrador') || r.includes('proprietário') || r.includes('dono') || r === 'admin') return 'admin';
+
+    return rawCrm === 'vendedor' ? 'vendedor' : 'vendedor';
+  }
+
+  async syncLocalUsersToCloud(remoteProfiles = null) {
     if (!supabaseClient) return;
     try {
       const data = this.getData();
-      const usersToSync = (data.users || []).map(u => ({
-        id: u.id,
-        tenant_id: u.tenant_id,
-        full_name: u.full_name,
-        email: u.email,
-        role: u.role || 'Membro da Equipe',
-        crm_role: u.crm_role || (u.role && u.role.toLowerCase().includes('admin') ? 'admin' : 'vendedor'),
-        password: u.password || '12345678',
-        avatar_url: u.avatar_url || '/src/assets/images/profile/user-1.jpg'
-      }));
+      const remoteList = Array.isArray(remoteProfiles) ? remoteProfiles : [];
+      const remoteIds = new Set(remoteList.map(p => p.id));
+      const remoteEmails = new Set(remoteList.map(p => String(p.email || '').toLowerCase()).filter(Boolean));
 
-      if (usersToSync.length > 0) {
-        const { error } = await supabaseClient.from('profiles').upsert(usersToSync);
-        if (error) console.warn('[Supabase Sync Users]', error);
-        else console.log('[Supabase Sync Users] Sincronizados', usersToSync.length, 'usuários para o Supabase');
-      }
+      // Apenas envia usuários locais que ainda não existem no Supabase (nunca sobrescreve permissões já salvas na nuvem)
+      const missingUsers = (data.users || []).filter(u => {
+        const emailLower = String(u.email || '').toLowerCase();
+        return !remoteIds.has(u.id) && (!emailLower || !remoteEmails.has(emailLower));
+      });
+
+      if (missingUsers.length === 0) return;
+
+      const usersToSync = missingUsers.map(u => {
+        const crmRole = this._resolveProfileCrmRole(u);
+        return {
+          id: u.id,
+          tenant_id: u.tenant_id,
+          full_name: u.full_name,
+          email: u.email,
+          role: u.role || this.getRoleLabel(crmRole),
+          crm_role: crmRole,
+          password: u.password || 'senha123',
+          avatar_url: u.avatar_url || '/src/assets/images/profile/user-1.jpg'
+        };
+      });
+
+      const { error } = await supabaseClient.from('profiles').upsert(usersToSync);
+      if (error) console.warn('[Supabase Sync Users]', error);
     } catch (err) {
       console.warn('[Supabase Sync Users Warning]', err);
     }
@@ -383,43 +411,57 @@ class LocalCRMStore {
   async fetchRemoteProfiles() {
     if (supabaseClient) {
       try {
-        // 1. FIRST push local tenants to Supabase Cloud (so foreign keys exist!)
         await this.syncLocalTenantsToCloud();
 
-        // 2. THEN push local users to Supabase Cloud
-        await this.syncLocalUsersToCloud();
-
-        // 3. Fetch profiles from Supabase Cloud
+        // 1. Buscar perfis da nuvem PRIMEIRO para não sobrescrever permissões alteradas em outro navegador
         const { data: dbProfiles, error } = await supabaseClient.from('profiles').select('*');
-        if (!error && dbProfiles && dbProfiles.length > 0) {
+        if (!error && Array.isArray(dbProfiles)) {
+          await this.syncLocalUsersToCloud(dbProfiles);
+
           const storeData = this.getData();
+          const nowMs = Date.now();
           let updated = false;
 
           dbProfiles.forEach(p => {
             const safeRemoteAvatar = (p.avatar_url && !p.avatar_url.includes('fbcdn.net') && !p.avatar_url.includes('instagram.'))
               ? p.avatar_url
               : '/src/assets/images/profile/user-1.jpg';
-            let u = (storeData.users || []).find(user => 
-              user.id === p.id || 
-              (user.email && p.email && user.email.toLowerCase() === p.email.toLowerCase()) || 
+
+            const resolvedCrmRole = this._resolveProfileCrmRole(p);
+            const resolvedRoleLabel = p.role || this.getRoleLabel(resolvedCrmRole);
+
+            // Cura legada no Supabase se o usuário tinha role "Administrador" mas crm_role antigo estava como 'vendedor'
+            if (p.crm_role !== resolvedCrmRole) {
+              supabaseClient.from('profiles').update({ crm_role: resolvedCrmRole }).eq('id', p.id).then(() => {});
+            }
+
+            let u = (storeData.users || []).find(user =>
+              user.id === p.id ||
+              (user.email && p.email && user.email.toLowerCase() === p.email.toLowerCase()) ||
               (user.is_super_admin && p.email === 'paulo@southsea.com.br')
             );
+
+            const mutationTs = (u && this._recentRoleMutations) ? (this._recentRoleMutations.get(u.id) || 0) : 0;
+            const skipRoleOverwrite = (nowMs - mutationTs) < 12000;
+
             if (u) {
               if (p.avatar_url !== undefined && u.avatar_url !== safeRemoteAvatar) { u.avatar_url = safeRemoteAvatar; updated = true; }
               if (p.full_name && u.full_name !== p.full_name) { u.full_name = p.full_name; updated = true; }
               if (p.password && u.password !== p.password) { u.password = p.password; updated = true; }
-              if (p.crm_role && u.crm_role !== p.crm_role) { u.crm_role = p.crm_role; updated = true; }
+              if (!skipRoleOverwrite) {
+                if (u.crm_role !== resolvedCrmRole) { u.crm_role = resolvedCrmRole; updated = true; }
+                if (resolvedRoleLabel && u.role !== resolvedRoleLabel) { u.role = resolvedRoleLabel; updated = true; }
+              }
             } else {
-              // New remote profile found, add to local store
               const newUser = {
                 id: p.id,
                 tenant_id: p.tenant_id,
                 full_name: p.full_name,
                 email: p.email,
-                password: p.password || '12345678',
-                role: p.role || 'Membro da Equipe',
-                crm_role: p.crm_role || 'vendedor',
-                is_super_admin: p.email === 'paulo@southsea.com.br',
+                password: p.password || 'senha123',
+                role: resolvedRoleLabel,
+                crm_role: resolvedCrmRole,
+                is_super_admin: String(p.email || '').toLowerCase() === 'paulo@southsea.com.br',
                 avatar_url: safeRemoteAvatar
               };
               if (!storeData.users) storeData.users = [];
@@ -428,12 +470,18 @@ class LocalCRMStore {
             }
 
             if (storeData.session && storeData.session.user && (
-              storeData.session.user.id === p.id || 
+              storeData.session.user.id === p.id ||
               (storeData.session.user.email && p.email && storeData.session.user.email.toLowerCase() === p.email.toLowerCase()) ||
               (storeData.session.user.is_super_admin && p.email === 'paulo@southsea.com.br')
             )) {
+              const sessionMutTs = this._recentRoleMutations ? (this._recentRoleMutations.get(storeData.session.user.id) || 0) : 0;
               if (p.avatar_url !== undefined && storeData.session.user.avatar_url !== safeRemoteAvatar) { storeData.session.user.avatar_url = safeRemoteAvatar; updated = true; }
               if (p.full_name && storeData.session.user.full_name !== p.full_name) { storeData.session.user.full_name = p.full_name; updated = true; }
+              if (p.password && storeData.session.user.password !== p.password) { storeData.session.user.password = p.password; updated = true; }
+              if ((nowMs - sessionMutTs) >= 12000) {
+                if (storeData.session.user.crm_role !== resolvedCrmRole) { storeData.session.user.crm_role = resolvedCrmRole; updated = true; }
+                if (resolvedRoleLabel && storeData.session.user.role !== resolvedRoleLabel) { storeData.session.user.role = resolvedRoleLabel; updated = true; }
+              }
             }
           });
 
@@ -734,6 +782,7 @@ class LocalCRMStore {
       password: adminPassword || '12345678',
       phone: '(11) 99000-0000',
       role: 'Administrador da Empresa',
+      crm_role: 'admin',
       is_super_admin: false,
       avatar_url: '/src/assets/images/profile/user-1.jpg'
     };
@@ -1128,11 +1177,17 @@ class LocalCRMStore {
     const user = (data.users || []).find(u => u.id === userId);
     if (!user) return null;
 
+    if (!this._recentRoleMutations) this._recentRoleMutations = new Map();
+    this._recentRoleMutations.set(userId, Date.now());
+
     const oldRoleLabel = this.getRoleLabel(user.crm_role || 'vendedor');
     user.crm_role = safeRole;
     user.role = roleLabel;
 
-    if (data.session && data.session.user && data.session.user.id === userId) {
+    if (data.session && data.session.user && (
+      data.session.user.id === userId ||
+      (data.session.user.email && user.email && data.session.user.email.toLowerCase() === user.email.toLowerCase())
+    )) {
       data.session.user.crm_role = safeRole;
       data.session.user.role = roleLabel;
     }
@@ -1145,7 +1200,10 @@ class LocalCRMStore {
         .update({ crm_role: safeRole, role: roleLabel })
         .eq('id', userId)
         .then(({ error }) => {
-          if (error) console.warn('[Supabase Sync] Falha ao atualizar permissão no Supabase:', error);
+          if (error) {
+            console.warn('[Supabase Sync] Fallback ao atualizar permissão (role):', error);
+            supabaseClient.from('profiles').update({ role: roleLabel }).eq('id', userId).then(() => {});
+          }
         });
     }
 
@@ -1186,6 +1244,8 @@ class LocalCRMStore {
       if (tenant && tenant.status === 'suspended' && !isSuperAdmin) {
         throw new Error(`Acesso suspenso: A conta da empresa "${tenant.name}" encontra-se temporariamente suspensa por pendência financeira. Entre em contato com o suporte ou financeiro.`);
       }
+
+      matchedUser.crm_role = this._resolveProfileCrmRole(matchedUser);
 
       data.session = {
         user: matchedUser,
@@ -1228,14 +1288,15 @@ class LocalCRMStore {
             throw new Error(`Acesso suspenso: A conta da empresa "${tenant.name}" encontra-se temporariamente suspensa por pendência financeira. Entre em contato com o suporte ou financeiro.`);
           }
 
+          const resolvedRole = this._resolveProfileCrmRole(p);
           const localUser = {
             id: p.id,
             tenant_id: p.tenant_id,
             full_name: p.full_name,
             email: p.email,
             password: password,
-            crm_role: p.crm_role || 'vendedor',
-            role: p.role || 'Vendedor',
+            crm_role: resolvedRole,
+            role: p.role || this.getRoleLabel(resolvedRole),
             is_super_admin: isSuperAdmin,
             avatar_url: p.avatar_url || '/src/assets/images/profile/user-1.jpg'
           };
@@ -1351,6 +1412,7 @@ class LocalCRMStore {
       password: password,
       full_name: fullName,
       role: 'Administrador',
+      crm_role: 'admin',
       is_super_admin: false,
       avatar_url: '/src/assets/images/profile/user-1.jpg'
     };
@@ -1409,6 +1471,7 @@ class LocalCRMStore {
     if (supabaseClient) {
       const activeUser = (data.session && data.session.user) || userToUpdate;
       if (activeUser) {
+        const preservedCrmRole = this._resolveProfileCrmRole(activeUser);
         this.ensureDefaultCloudData().then(() => {
           try {
             const profilePayload = {
@@ -1416,11 +1479,17 @@ class LocalCRMStore {
               tenant_id: activeUser.tenant_id || 'tenant-demo-001',
               full_name: activeUser.full_name || 'Paulo Garcia',
               email: activeUser.email || 'paulo@southsea.com.br',
-              role: activeUser.role || 'admin',
+              role: activeUser.role || this.getRoleLabel(preservedCrmRole),
+              crm_role: preservedCrmRole,
+              password: activeUser.password || 'senha123',
               avatar_url: activeUser.avatar_url || ''
             };
             supabaseClient.from('profiles').upsert([profilePayload]).then(({ error }) => {
-              if (error) console.warn('[Supabase Sync Profile Error]', error);
+              if (error) {
+                console.warn('[Supabase Sync Profile Error]', error);
+                const { crm_role: _drop, ...fallbackPayload } = profilePayload;
+                supabaseClient.from('profiles').upsert([fallbackPayload]).then(() => {});
+              }
             });
           } catch (e) {
             console.warn('[Supabase Sync] Falha ao sincronizar perfil no Supabase:', e);

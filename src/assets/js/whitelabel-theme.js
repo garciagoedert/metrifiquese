@@ -258,7 +258,7 @@ class WhitelabelThemeEngine {
     const isAdmin = window.crmStore.isAdmin();
     const isSuperAdmin = window.crmStore.isSuperAdmin();
 
-    // Hide admin-tenants from non super admins
+    // Hide/show admin-tenants based on super admin status
     document.querySelectorAll('a[href*="admin-tenants.html"]').forEach((link) => {
       const sidebarItem = link.closest('.sidebar-item');
       const li = link.closest('li');
@@ -267,15 +267,20 @@ class WhitelabelThemeEngine {
       if (li) li.style.display = show ? '' : 'none';
     });
 
-    // Hide whitelabel config from non admins
-    if (!isAdmin) {
-      document.querySelectorAll('a[href*="configuracoes-whitelabel.html"]').forEach((link) => {
-        const sidebarItem = link.closest('.sidebar-item');
-        if (sidebarItem) sidebarItem.style.display = 'none';
-        const li = link.closest('li');
-        if (li && li.closest('.dropdown-menu')) li.style.display = 'none';
-      });
-    }
+    // Hide/show Gestão da Empresa / Painel Whitelabel (configuracoes-whitelabel.html) in BOTH directions
+    document.querySelectorAll('a[href*="configuracoes-whitelabel.html"]').forEach((link) => {
+      const sidebarItem = link.closest('.sidebar-item');
+      if (sidebarItem) {
+        sidebarItem.style.display = isAdmin ? '' : 'none';
+        if (isAdmin && !isSuperAdmin) {
+          const labelSpan = link.querySelector('.hide-menu');
+          if (labelSpan) labelSpan.textContent = 'Gestão da Empresa';
+        }
+      }
+      const li = link.closest('li');
+      if (li && li.closest('.dropdown-menu')) li.style.display = isAdmin ? '' : 'none';
+      if (link.closest('.hs-header')) link.style.display = isAdmin ? '' : 'none';
+    });
 
     // Redirect unauthorized users cleanly with toast notice query flag
     if (!isSuperAdmin && window.location.pathname.includes('admin-tenants.html')) {
@@ -303,7 +308,7 @@ class WhitelabelThemeEngine {
       el.textContent = user.full_name || 'Usuário';
     });
 
-    // Inject subtle role badge next to header user name if not already present
+    // Inject subtle role badge strictly in the top .app-header navbar (never inside H1 or profile cards)
     if (window.crmStore && typeof window.crmStore.getUserCrmRole === 'function') {
       const role = window.crmStore.getUserCrmRole();
       const shortLabels = {
@@ -318,7 +323,7 @@ class WhitelabelThemeEngine {
         gestor: 'bg-warning-subtle text-warning',
         vendedor: 'bg-secondary-subtle text-secondary'
       };
-      document.querySelectorAll('.header-user-name').forEach((nameEl) => {
+      document.querySelectorAll('.app-header .header-user-name').forEach((nameEl) => {
         const parent = nameEl.parentElement;
         if (!parent) return;
         let badge = parent.querySelector('.mq-header-role-badge');
