@@ -432,40 +432,66 @@
     </div>
   </div>
 
-  <!-- Modal Gestão de Usuários da Empresa -->
+  <!-- Modal Gestão de Usuários & Permissões da Empresa -->
   <div class="modal fade" id="manageTenantUsersModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
+    <div class="modal-dialog modal-xl">
       <div class="modal-content">
         <div class="modal-header">
           <div>
-            <h5 class="modal-title fw-bold" id="tenant-users-modal-title"><i class="ti ti-users text-primary me-2" aria-hidden="true"></i> Usuários da Empresa</h5>
-            <small class="text-muted" id="tenant-users-modal-subtitle">Adicione e gerencie os membros desta empresa</small>
+            <h5 class="modal-title fw-bold" id="tenant-users-modal-title"><i class="ti ti-users text-primary me-2" aria-hidden="true"></i> Usuários &amp; Permissões da Empresa</h5>
+            <small class="text-muted" id="tenant-users-modal-subtitle">Adicione membros, defina permissões de acesso e redefina senhas</small>
           </div>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
         </div>
         <div class="modal-body p-4">
+          <!-- Resumo das Permissões -->
+          <div class="row g-2 mb-4">
+            <div class="col-md-4">
+              <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                <span class="badge bg-warning-subtle text-warning border border-warning mb-1">Administrador</span>
+                <p class="text-muted fs-1 mb-0">Controle total da empresa: equipe, leads, exclusões e Whitelabel.</p>
+              </div>
+            </div>
+            <div class="col-md-4">
+              <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                <span class="badge bg-primary-subtle text-primary border border-primary mb-1">Gestor / Administração</span>
+                <p class="text-muted fs-1 mb-0">Vê todos os leads, atribui responsáveis, exporta CSV e auditoria.</p>
+              </div>
+            </div>
+            <div class="col-md-4">
+              <div class="p-2 px-3 rounded-3 border bg-light h-100">
+                <span class="badge bg-info-subtle text-info border border-info mb-1">Vendedor / Atendente</span>
+                <p class="text-muted fs-1 mb-0">Vê apenas seus leads atribuídos + fila sem responsável (para assumir).</p>
+              </div>
+            </div>
+          </div>
+
           <!-- Formulário Adicionar Novo Usuário -->
-          <div class="card bg-light border-0 mb-4">
+          <div class="card bg-light border mb-4">
             <div class="card-body p-3">
-              <h6 class="fw-bold text-dark mb-3"><i class="ti ti-user-plus text-primary me-1" aria-hidden="true"></i> Adicionar Novo Usuário para esta Empresa</h6>
+              <h6 class="fw-bold text-dark mb-3"><i class="ti ti-user-plus text-primary me-1" aria-hidden="true"></i> Adicionar Novo Membro nesta Empresa</h6>
               <form id="add-tenant-user-form">
                 <input type="hidden" id="modal-tenant-id-target">
-                <div class="row g-2">
+                <div class="row g-2 align-items-end">
                   <div class="col-md-3">
-                    <label for="new-user-name" class="visually-hidden">Nome completo</label>
-                    <input type="text" id="new-user-name" class="form-control form-control-sm" placeholder="Nome Completo *" required>
+                    <label for="new-user-name" class="form-label fs-1 fw-semibold mb-1">Nome Completo *</label>
+                    <input type="text" id="new-user-name" name="full_name" class="form-control form-control-sm" placeholder="Ex: Maria Souza" required>
                   </div>
                   <div class="col-md-3">
-                    <label for="new-user-email" class="visually-hidden">E-mail de acesso</label>
-                    <input type="email" id="new-user-email" class="form-control form-control-sm" placeholder="email@empresa.com *" required>
+                    <label for="new-user-email" class="form-label fs-1 fw-semibold mb-1">E-mail (Login) *</label>
+                    <input type="email" id="new-user-email" name="email" class="form-control form-control-sm" placeholder="maria@empresa.com" required spellcheck="false">
                   </div>
-                  <div class="col-md-3">
-                    <label for="new-user-password" class="visually-hidden">Senha inicial</label>
-                    <input type="password" id="new-user-password" class="form-control form-control-sm" value="12345678" placeholder="Senha Inicial *" required autocomplete="new-password">
+                  <div class="col-md-2">
+                    <label for="new-user-password" class="form-label fs-1 fw-semibold mb-1">Senha Inicial *</label>
+                    <input type="text" id="new-user-password" name="password" class="form-control form-control-sm" value="senha123" placeholder="senha123" required autocomplete="off">
                   </div>
-                  <div class="col-md-3">
-                    <label for="new-user-role" class="visually-hidden">Cargo</label>
-                    <input type="text" id="new-user-role" class="form-control form-control-sm" placeholder="Cargo (ex: Vendedor)">
+                  <div class="col-md-4">
+                    <label for="new-user-crm-role" class="form-label fs-1 fw-semibold mb-1">Permissão no CRM *</label>
+                    <select id="new-user-crm-role" name="crm_role" class="form-select form-select-sm" required>
+                      <option value="vendedor">Vendedor / Atendente (seus leads + fila)</option>
+                      <option value="gestor">Gestor / Administração (vê tudo + atribui)</option>
+                      <option value="admin">Administrador (acesso total à empresa)</option>
+                    </select>
                   </div>
                 </div>
                 <div class="mt-3 text-end">
@@ -479,16 +505,16 @@
 
           <!-- Tabela de Usuários Cadastrados -->
           <h6 class="fw-bold text-dark mb-2">Membros da Equipe Cadastrados</h6>
-          <div class="table-responsive" tabindex="0">
+          <div class="table-responsive mq-table-wrapper" tabindex="0" role="region" aria-labelledby="tenant-users-table-caption">
             <table class="table table-sm table-hover align-middle mb-0">
-              <caption class="visually-hidden">Lista de membros da equipe cadastrados na empresa</caption>
+              <caption id="tenant-users-table-caption" class="visually-hidden">Lista de membros da equipe cadastrados na empresa</caption>
               <thead class="bg-light">
                 <tr>
-                  <th scope="col">Usuário</th>
-                  <th scope="col">E-mail (Login)</th>
-                  <th scope="col">Senha de Acesso</th>
-                  <th scope="col">Cargo / Função</th>
-                  <th scope="col" class="text-end">Ação</th>
+                  <th scope="col" style="width: 24%;">Usuário</th>
+                  <th scope="col" style="width: 22%;">E-mail (Login)</th>
+                  <th scope="col" style="width: 14%;">Senha</th>
+                  <th scope="col" style="width: 24%;">Permissão (Editar)</th>
+                  <th scope="col" class="text-end" style="width: 16%;">Ações</th>
                 </tr>
               </thead>
               <tbody id="tenant-users-list-body">
@@ -522,6 +548,14 @@
 
         window.addEventListener('tenants-synced', () => {
           this.renderTenantsTable();
+        });
+        window.addEventListener('profile-synced', () => {
+          this.renderTenantsTable();
+          const modalEl = document.getElementById('manageTenantUsersModal');
+          const targetId = document.getElementById('modal-tenant-id-target')?.value;
+          if (modalEl && modalEl.classList.contains('show') && targetId) {
+            this.renderTenantUsersList(targetId);
+          }
         });
       }
 
@@ -686,41 +720,48 @@
           }
 
           return `
-            <tr class="${isCurrentActive ? 'table-warning' : (isSuspended ? 'table-light text-muted' : '')}">
-              <td class="ps-4">
+            <tr style="${isCurrentActive ? 'background-color: var(--theme-primary-soft); border-left: 3px solid var(--theme-primary);' : (isSuspended ? 'opacity: 0.72;' : '')}">
+              <td data-label="Empresa Cliente" class="ps-4">
                 <div class="d-flex align-items-center">
-                  <div class="avatar-sm rounded-circle fw-bold me-3 d-flex align-items-center justify-content-center text-white shadow-sm" style="width: 40px; height: 40px; background-color: ${safeHexColor};" aria-hidden="true">
+                  <div class="avatar-sm rounded-circle fw-bold me-3 d-flex align-items-center justify-content-center text-white shadow-sm flex-shrink-0" style="width: 40px; height: 40px; background-color: ${safeHexColor};" aria-hidden="true">
                     ${esc(((t.name || 'E').charAt(0) || 'E').toUpperCase())}
                   </div>
-                  <div>
-                    <h6 class="mb-0 fw-semibold text-dark">${safeTenantName} ${isCurrentActive ? '<span class="badge bg-warning text-dark ms-1 fs-1">Ativa Agora</span>' : ''}</h6>
+                  <div class="min-w-0">
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                      <h6 class="mb-0 fw-semibold text-dark">${safeTenantName}</h6>
+                      ${isCurrentActive ? '<span class="badge bg-light-primary text-primary fs-1">Ativa Agora</span>' : ''}
+                    </div>
                     <small class="text-muted">ID: ${esc(t.id)} • ${tenantUsers.length} usuário(s)</small>
                   </div>
                 </div>
               </td>
-              <td>
+              <td data-label="Domínio / CNAME">
                 <span class="fw-semibold text-dark fs-2">${esc(t.custom_domain || `${t.slug}.metrifiquese.com.br`)}</span>
               </td>
-              <td>
+              <td data-label="Plano & MRR">
                 <strong class="text-dark fs-2">R$ ${priceDisplay.toLocaleString('pt-BR', { minimumFractionDigits: 2 })}</strong>
                 <span class="badge ${planBadge} px-2 py-0-5 fs-1 fw-semibold ms-1 d-block mt-1">${esc(t.plan || 'Plano Agência')}</span>
               </td>
-              <td>
+              <td data-label="Próximo Vencimento">
                 <div class="d-flex flex-column gap-1">
                   <span class="fw-bold text-dark fs-2"><i class="ti ti-calendar me-1 text-muted" aria-hidden="true"></i>${esc(dueDateFormatted)}</span>
                   <div>${billingBadge}</div>
                 </div>
               </td>
-              <td>
+              <td data-label="Status Acesso">
                 ${isSuspended ? 
                   '<span class="badge bg-light-danger text-danger px-3 py-1-5 fw-bold"><i class="ti ti-ban me-1" aria-hidden="true"></i>Suspenso</span>' : 
                   '<span class="badge bg-light-success text-success px-3 py-1-5 fw-bold"><i class="ti ti-check me-1" aria-hidden="true"></i>Ativo</span>'}
               </td>
-              <td class="text-end text-nowrap pe-4">
-                <div class="d-inline-flex align-items-center justify-content-end" style="gap: 8px !important;">
+              <td data-label="Ações do Super Admin" class="text-end text-nowrap pe-4">
+                <div class="d-inline-flex align-items-center justify-content-end flex-wrap" style="gap: 6px !important;">
                   <button type="button" class="btn btn-sm btn-primary text-nowrap fw-semibold px-2.5 d-inline-flex align-items-center justify-content-center gap-1 shadow-sm" style="height: 32px;" onclick="window.adminTenantsManager.inspectTenant('${safeTenantId}')" title="Acessar CRM como esta empresa">
                     <i class="ti ti-eye fs-4" aria-hidden="true"></i>
                     <span>Acessar</span>
+                  </button>
+                  <button type="button" class="btn btn-sm btn-outline-primary text-nowrap fw-semibold px-2.5 d-inline-flex align-items-center justify-content-center gap-1" style="height: 32px;" onclick="window.adminTenantsManager.openUsersModal('${safeTenantId}')" title="Gerenciar equipe e permissões desta empresa">
+                    <i class="ti ti-users fs-4" aria-hidden="true"></i>
+                    <span>Equipe (${tenantUsers.length})</span>
                   </button>
                   <button type="button" class="btn btn-sm btn-light-primary text-primary px-2.5 fw-semibold d-inline-flex align-items-center justify-content-center gap-1" style="height: 32px;" onclick="window.adminTenantsManager.openEditModal('${safeTenantId}')" title="Editar Empresa & Cobrança">
                     <i class="ti ti-edit fs-4" aria-hidden="true"></i>
@@ -876,7 +917,7 @@
 
         const users = window.crmStore.getUsersByTenant(tenantId);
         if (users.length === 0) {
-          usersListBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-3">Nenhum usuário cadastrado nesta empresa ainda.</td></tr>`;
+          usersListBody.innerHTML = `<tr><td colspan="5" class="text-center text-muted py-4">Nenhum usuário cadastrado nesta empresa ainda.</td></tr>`;
           return;
         }
 
@@ -884,41 +925,105 @@
         const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
         const safeUrl = window.mqSecurity ? window.mqSecurity.safeUrl : (u => u);
 
-        usersListBody.innerHTML = users.map(u => `
+        const resolveRole = (u) => {
+          if (u.is_super_admin) return 'super_admin';
+          if (['admin', 'gestor', 'vendedor'].includes(u.crm_role)) return u.crm_role;
+          const raw = (u.role || '').toLowerCase();
+          if (raw.includes('gestor') || (raw.includes('administra') && !raw.includes('administrador'))) return 'gestor';
+          if (raw.includes('admin') || raw.includes('proprietário')) return 'admin';
+          return 'vendedor';
+        };
+
+        usersListBody.innerHTML = users.map(u => {
+          const safeUid = escAttr(u.id);
+          const safeTid = escAttr(tenantId);
+          const curRole = resolveRole(u);
+
+          const roleCell = u.is_super_admin
+            ? '<span class="badge bg-danger text-white">Super Admin</span>'
+            : `<select class="form-select form-select-sm" style="min-width: 185px;" aria-label="Permissão de ${escAttr(u.full_name)}" onchange="window.adminTenantsManager.changeUserRole('${safeUid}', this.value, '${safeTid}')">
+                 <option value="vendedor" ${curRole === 'vendedor' ? 'selected' : ''}>Vendedor / Atendente</option>
+                 <option value="gestor" ${curRole === 'gestor' ? 'selected' : ''}>Gestor / Administração</option>
+                 <option value="admin" ${curRole === 'admin' ? 'selected' : ''}>Administrador</option>
+               </select>`;
+
+          return `
           <tr>
-            <td>
+            <td data-label="Usuário">
               <div class="d-flex align-items-center">
-                <img src="${escAttr(safeUrl(u.avatar_url, '../assets/images/profile/user-1.jpg'))}" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'" alt="" width="28" height="28" class="rounded-circle me-2">
+                <img src="${escAttr(safeUrl(u.avatar_url, '../assets/images/profile/user-1.jpg'))}" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'" alt="" width="30" height="30" class="rounded-circle me-2 flex-shrink-0">
                 <strong class="text-dark fs-2">${esc(u.full_name)}</strong>
               </div>
             </td>
-            <td class="fs-2 text-dark font-monospace">${esc(u.email)}</td>
-            <td><code class="text-dark bg-light px-2 py-1 rounded font-monospace">${esc(u.password || '12345678')}</code></td>
-            <td><span class="badge bg-light-primary text-primary px-2 py-1 fs-1">${esc(u.role || 'Membro')}</span></td>
-            <td class="text-end">
-              <button type="button" class="btn btn-sm btn-light-danger text-danger p-1 border-0" onclick="window.adminTenantsManager.deleteUser('${escAttr(u.id)}', '${escAttr(tenantId)}')" title="Excluir Usuário" aria-label="Excluir usuário ${escAttr(u.full_name)}">
-                <i class="ti ti-trash fs-4" aria-hidden="true"></i>
-              </button>
+            <td data-label="E-mail" class="fs-2 text-dark font-monospace">${esc(u.email)}</td>
+            <td data-label="Senha"><code class="text-dark bg-light px-2 py-1 rounded font-monospace">${esc(u.password || 'senha123')}</code></td>
+            <td data-label="Permissão">${roleCell}</td>
+            <td data-label="Ações" class="text-end text-nowrap">
+              <div class="d-inline-flex gap-1 align-items-center">
+                <button type="button" class="btn btn-sm btn-outline-secondary p-1 px-2" onclick="window.adminTenantsManager.resetUserPassword('${safeUid}', '${safeTid}')" title="Alterar Senha" aria-label="Alterar senha de ${escAttr(u.full_name)}">
+                  <i class="ti ti-key fs-4" aria-hidden="true"></i>
+                </button>
+                ${!u.is_super_admin ? `
+                  <button type="button" class="btn btn-sm btn-light-danger text-danger p-1 px-2 border-0" onclick="window.adminTenantsManager.deleteUser('${safeUid}', '${safeTid}')" title="Excluir Usuário" aria-label="Excluir usuário ${escAttr(u.full_name)}">
+                    <i class="ti ti-trash fs-4" aria-hidden="true"></i>
+                  </button>
+                ` : ''}
+              </div>
             </td>
           </tr>
-        `).join('');
+        `;
+        }).join('');
       }
 
       handleAddUserToTenant() {
         const tenantId = document.getElementById('modal-tenant-id-target').value;
-        const fullName = document.getElementById('new-user-name').value;
-        const email = document.getElementById('new-user-email').value;
-        const password = document.getElementById('new-user-password').value;
-        const role = document.getElementById('new-user-role').value;
+        const fullName = document.getElementById('new-user-name').value.trim();
+        const email = document.getElementById('new-user-email').value.trim();
+        const password = document.getElementById('new-user-password').value.trim() || 'senha123';
+        const crmRole = document.getElementById('new-user-crm-role').value;
 
-        window.crmStore.addUserToTenant(tenantId, { fullName, email, password, role });
-        document.getElementById('add-tenant-user-form').reset();
-        document.getElementById('new-user-password').value = '12345678';
-        document.getElementById('modal-tenant-id-target').value = tenantId;
+        try {
+          window.crmStore.addUserToTenant(tenantId, { fullName, email, password, crmRole });
+          document.getElementById('add-tenant-user-form').reset();
+          document.getElementById('new-user-password').value = 'senha123';
+          document.getElementById('new-user-crm-role').value = 'vendedor';
+          document.getElementById('modal-tenant-id-target').value = tenantId;
+          this.renderTenantUsersList(tenantId);
+          this.renderTenantsTable();
+          if (window.mqUI) {
+            window.mqUI.toast(`Usuário "${fullName}" cadastrado (${email}) como ${window.crmStore.getRoleLabel(crmRole)}.`, { type: 'success', duration: 5000 });
+          }
+        } catch (err) {
+          if (window.mqUI) window.mqUI.toast(err.message || 'Erro ao adicionar usuário.', { type: 'error' });
+        }
+      }
+
+      changeUserRole(userId, newRole, tenantId) {
+        if (!window.crmStore) return;
+        window.crmStore.updateUserRole(userId, newRole);
         this.renderTenantUsersList(tenantId);
-        this.renderTenantsTable();
         if (window.mqUI) {
-          window.mqUI.toast(`Usuário "${fullName}" cadastrado (${email}).`, { type: 'success', duration: 5000 });
+          window.mqUI.toast(`Permissão atualizada para ${window.crmStore.getRoleLabel(newRole)}.`, { type: 'success' });
+        }
+      }
+
+      async resetUserPassword(userId, tenantId) {
+        if (!window.crmStore || !window.mqUI) return;
+        const user = window.crmStore.getUserById(userId);
+        const newPass = await window.mqUI.prompt({
+          title: 'Alterar senha do usuário',
+          label: `Nova senha de acesso para ${user ? user.full_name : 'usuário'}`,
+          defaultValue: user?.password || 'senha123',
+          confirmLabel: 'Salvar senha',
+          required: true
+        });
+        if (!newPass) return;
+        try {
+          window.crmStore.updateTenantUserPassword(userId, newPass);
+          this.renderTenantUsersList(tenantId);
+          window.mqUI.toast('Senha de acesso atualizada com sucesso!', { type: 'success' });
+        } catch (err) {
+          window.mqUI.toast(err.message || 'Erro ao atualizar senha.', { type: 'error' });
         }
       }
 

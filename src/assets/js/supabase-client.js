@@ -863,19 +863,30 @@ class LocalCRMStore {
 
   addUserToTenant(tenantId, { fullName, email, password, role, crmRole, phone, avatarUrl }) {
     const data = this.getData();
-    const resolvedCrmRole = crmRole || (() => {
-      const r = (role || '').toLowerCase();
-      if (r.includes('gestor') || r.includes('administra') && !r.includes('administrador')) return 'gestor';
-      if (r.includes('admin') || r.includes('dono') || r.includes('proprietário')) return 'admin';
-      return 'vendedor';
-    })();
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
+      throw new Error('Informe um e-mail válido.');
+    }
+    if ((data.users || []).some(u => (u.email || '').toLowerCase() === cleanEmail)) {
+      throw new Error('Este e-mail já está cadastrado na plataforma.');
+    }
+
+    const resolvedCrmRole = ['admin', 'gestor', 'vendedor'].includes(crmRole)
+      ? crmRole
+      : (() => {
+          const r = (role || '').toLowerCase();
+          if (r.includes('gestor') || (r.includes('administra') && !r.includes('administrador'))) return 'gestor';
+          if (r.includes('admin') || r.includes('dono') || r.includes('proprietário')) return 'admin';
+          return 'vendedor';
+        })();
+
     const newUser = {
       id: 'user-' + Date.now(),
       tenant_id: tenantId || this.getActiveTenantId(),
-      full_name: fullName,
-      email: email,
-      password: password || '12345678',
-      phone: phone || '(11) 98000-0000',
+      full_name: String(fullName || '').trim(),
+      email: cleanEmail,
+      password: password || 'senha123',
+      phone: phone || '',
       role: role || this.getRoleLabel(resolvedCrmRole),
       crm_role: resolvedCrmRole,
       is_super_admin: false,
@@ -912,7 +923,53 @@ class LocalCRMStore {
       metadata: { crm_role: resolvedCrmRole }
     });
 
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('profile-synced'));
+    }
+
     return newUser;
+  }
+
+  updateTenantUserPassword(userId, newPassword) {
+    const cleanPass = String(newPassword || '').trim();
+    if (!cleanPass || cleanPass.length < 4) {
+      throw new Error('A senha deve ter pelo menos 4 caracteres.');
+    }
+
+    const data = this.getData();
+    const user = (data.users || []).find(u => u.id === userId);
+    if (!user) return null;
+
+    user.password = cleanPass;
+    if (data.session && data.session.user && data.session.user.id === userId) {
+      data.session.user.password = cleanPass;
+    }
+    this.saveData(data);
+
+    if (supabaseClient) {
+      supabaseClient
+        .from('profiles')
+        .update({ password: cleanPass })
+        .eq('id', userId)
+        .then(({ error }) => {
+          if (error) console.warn('[Supabase Sync] Falha ao atualizar senha no Supabase:', error);
+        });
+    }
+
+    this.logAction({
+      entityType: 'team',
+      entityId: userId,
+      entityName: user.full_name || user.email,
+      actionType: 'team_password_changed',
+      title: 'Senha de acesso redefinida',
+      description: `Senha atualizada para ${user.full_name || user.email}.`
+    });
+
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('profile-synced'));
+    }
+
+    return user;
   }
 
   deleteUserFromTenant(userId) {

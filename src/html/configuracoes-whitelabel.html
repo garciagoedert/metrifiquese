@@ -208,24 +208,63 @@
 
             <div class="card shadow-sm border-0">
               <div class="card-body p-4">
-                <h5 class="fw-bold mb-3 text-dark"><i class="ti ti-users text-primary me-2" aria-hidden="true"></i> Membros da Equipe</h5>
-                <ul class="list-group list-group-flush">
-                  <li class="list-group-item d-flex align-items-center justify-content-between px-0">
-                    <div class="d-flex align-items-center">
-                      <img src="../assets/images/profile/user-1.jpg" alt="" width="36" height="36" class="rounded-circle me-3 header-user-avatar">
-                      <div>
-                        <h6 class="mb-0 fw-semibold header-user-name">Guilherme Garcia</h6>
-                        <small class="text-muted">admin@metrifiquese.com.br</small>
-                      </div>
-                    </div>
-                    <span class="badge bg-light-primary text-primary">Proprietário</span>
-                  </li>
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-3">
+                  <div>
+                    <h5 class="fw-bold mb-0 text-dark"><i class="ti ti-users text-primary me-2" aria-hidden="true"></i> Membros da Equipe</h5>
+                    <small class="text-muted">Adicione membros e edite permissões de acesso</small>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-primary fw-bold" data-bs-toggle="modal" data-bs-target="#wlInviteUserModal">
+                    <i class="ti ti-user-plus me-1" aria-hidden="true"></i> Adicionar
+                  </button>
+                </div>
+                <ul id="wl-team-members-list" class="list-group list-group-flush">
+                  <li class="list-group-item px-0 text-muted fs-2 text-center py-3">Carregando equipe...</li>
                 </ul>
               </div>
             </div>
           </div>
         </div>
       </main>
+    </div>
+  </div>
+
+  <!-- Modal Adicionar Membro no Painel Whitelabel -->
+  <div class="modal fade" id="wlInviteUserModal" tabindex="-1">
+    <div class="modal-dialog">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h5 class="modal-title fw-bold"><i class="ti ti-user-plus text-primary me-2" aria-hidden="true"></i> Adicionar Membro da Equipe</h5>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+        </div>
+        <form id="wl-invite-user-form">
+          <div class="modal-body">
+            <div class="mb-3">
+              <label for="wl-invite-name" class="form-label fw-semibold">Nome Completo *</label>
+              <input type="text" id="wl-invite-name" name="full_name" class="form-control" placeholder="Ex: João Silva" required autocomplete="name">
+            </div>
+            <div class="mb-3">
+              <label for="wl-invite-email" class="form-label fw-semibold">E-mail de Acesso *</label>
+              <input type="email" id="wl-invite-email" name="email" class="form-control" placeholder="joao@empresa.com" required autocomplete="email" spellcheck="false">
+            </div>
+            <div class="mb-3">
+              <label for="wl-invite-password" class="form-label fw-semibold">Senha Inicial *</label>
+              <input type="text" id="wl-invite-password" name="password" class="form-control" value="senha123" required autocomplete="off">
+            </div>
+            <div class="mb-2">
+              <label for="wl-invite-role" class="form-label fw-semibold">Permissão no CRM *</label>
+              <select id="wl-invite-role" name="crm_role" class="form-select">
+                <option value="vendedor">Vendedor / Atendente (seus leads + fila)</option>
+                <option value="gestor">Gestor / Administração (vê tudo + atribui)</option>
+                <option value="admin">Administrador (acesso total)</option>
+              </select>
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
+            <button type="submit" class="btn btn-primary fw-bold">Criar Acesso</button>
+          </div>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -312,6 +351,114 @@
           if (window.mqUI) window.mqUI.toast('Por favor, preencha a URL e a Chave Anon Key do Supabase.', { type: 'warning' });
         }
       });
+
+      // ── LIVE TEAM MEMBERS & PERMISSIONS IN WHITELABEL PANEL ──────────
+      function renderWlTeamMembers() {
+        const listEl = document.getElementById('wl-team-members-list');
+        if (!listEl || !window.crmStore) return;
+
+        const tenantId = window.crmStore.getActiveTenantId();
+        const members = window.crmStore.getUsersByTenant(tenantId);
+        const currentUser = window.crmStore.getUser() || {};
+        const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
+        const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
+        const safeUrl = window.mqSecurity ? window.mqSecurity.safeUrl : (u => u);
+
+        if (members.length === 0) {
+          listEl.innerHTML = '<li class="list-group-item px-0 text-muted fs-2 text-center py-3">Nenhum membro cadastrado nesta empresa.</li>';
+          return;
+        }
+
+        const resolveRole = (u) => {
+          if (u.is_super_admin) return 'super_admin';
+          if (['admin', 'gestor', 'vendedor'].includes(u.crm_role)) return u.crm_role;
+          const raw = (u.role || '').toLowerCase();
+          if (raw.includes('gestor') || (raw.includes('administra') && !raw.includes('administrador'))) return 'gestor';
+          if (raw.includes('admin') || raw.includes('proprietário')) return 'admin';
+          return 'vendedor';
+        };
+
+        listEl.innerHTML = members.map(m => {
+          const safeId = escAttr(m.id);
+          const role = resolveRole(m);
+          const canEditThis = !m.is_super_admin && m.id !== currentUser.id;
+          return `
+            <li class="list-group-item d-flex align-items-center justify-content-between gap-2 px-0 flex-wrap">
+              <div class="d-flex align-items-center min-w-0">
+                <img src="${escAttr(safeUrl(m.avatar_url, '../assets/images/profile/user-1.jpg'))}" alt="" width="34" height="34" class="rounded-circle me-2 flex-shrink-0 object-fit-cover" onerror="this.src='../assets/images/profile/user-1.jpg'">
+                <div class="min-w-0">
+                  <h6 class="mb-0 fw-semibold fs-2 text-truncate">${esc(m.full_name)}</h6>
+                  <small class="text-muted fs-1 d-block text-truncate">${esc(m.email)}</small>
+                </div>
+              </div>
+              <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                ${canEditThis ? `
+                  <select class="form-select form-select-sm" style="width: 125px;" aria-label="Alterar permissão de ${escAttr(m.full_name)}" onchange="window.wlChangeRole('${safeId}', this.value)">
+                    <option value="vendedor" ${role === 'vendedor' ? 'selected' : ''}>Vendedor</option>
+                    <option value="gestor" ${role === 'gestor' ? 'selected' : ''}>Gestor</option>
+                    <option value="admin" ${role === 'admin' ? 'selected' : ''}>Admin</option>
+                  </select>
+                  <button type="button" class="btn btn-sm btn-light-danger text-danger p-1 border-0" onclick="window.wlRemoveMember('${safeId}')" title="Remover membro" aria-label="Remover ${escAttr(m.full_name)}">
+                    <i class="ti ti-trash fs-4" aria-hidden="true"></i>
+                  </button>
+                ` : `<span class="badge ${m.is_super_admin ? 'bg-danger text-white' : 'bg-light-primary text-primary'}">${m.is_super_admin ? 'Super Admin' : esc(window.crmStore.getRoleLabel(role))}</span>`}
+              </div>
+            </li>
+          `;
+        }).join('');
+      }
+
+      window.wlChangeRole = (userId, newRole) => {
+        if (!window.crmStore) return;
+        window.crmStore.updateUserRole(userId, newRole);
+        renderWlTeamMembers();
+        if (window.mqUI) window.mqUI.toast(`Permissão alterada para ${window.crmStore.getRoleLabel(newRole)}.`, { type: 'success' });
+      };
+
+      window.wlRemoveMember = async (userId) => {
+        if (!window.crmStore || !window.mqUI) return;
+        const ok = await window.mqUI.confirm({
+          title: 'Remover membro da equipe',
+          message: 'Remover este usuário desta empresa? Ele perderá o acesso ao CRM.',
+          confirmLabel: 'Remover',
+          danger: true
+        });
+        if (ok) {
+          window.crmStore.deleteUserFromTenant(userId);
+          renderWlTeamMembers();
+          window.mqUI.toast('Usuário removido da equipe.', { type: 'success' });
+        }
+      };
+
+      const wlInviteForm = document.getElementById('wl-invite-user-form');
+      if (wlInviteForm) {
+        wlInviteForm.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fullName = document.getElementById('wl-invite-name').value.trim();
+          const email = document.getElementById('wl-invite-email').value.trim();
+          const password = document.getElementById('wl-invite-password').value.trim() || 'senha123';
+          const crmRole = document.getElementById('wl-invite-role').value;
+          const tenantId = window.crmStore.getActiveTenantId();
+
+          try {
+            window.crmStore.addUserToTenant(tenantId, { fullName, email, password, crmRole });
+            const modalEl = document.getElementById('wlInviteUserModal');
+            if (modalEl && window.bootstrap) {
+              const inst = bootstrap.Modal.getInstance(modalEl);
+              if (inst) inst.hide();
+            }
+            wlInviteForm.reset();
+            document.getElementById('wl-invite-password').value = 'senha123';
+            renderWlTeamMembers();
+            if (window.mqUI) window.mqUI.toast(`Usuário "${fullName}" adicionado à equipe!`, { type: 'success' });
+          } catch (err) {
+            if (window.mqUI) window.mqUI.toast(err.message || 'Erro ao adicionar usuário.', { type: 'error' });
+          }
+        });
+      }
+
+      renderWlTeamMembers();
+      window.addEventListener('profile-synced', renderWlTeamMembers);
     });
   </script>
 </body>
