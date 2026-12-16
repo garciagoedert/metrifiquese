@@ -1,0 +1,14 @@
+{
+  "name": "metrifiquese-whatsapp-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Runtime enxuto para o motor WhatsApp 24h do Metrifique-se CRM",
+  "scripts": {
+    "start": "node server/whatsapp-server.js"
+  },
+  "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "pino": "^10.4.0",
+    "qrcode": "^1.5.4"
+  }
+}

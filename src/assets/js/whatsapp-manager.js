@@ -492,15 +492,49 @@ class WhatsAppManager {
 
   // --- REAL WHATSAPP SERVER POLLING (MULTI-INSTANCE) ---
 
-  pollRealWhatsAppServer() {
-    this.serverUrls = ['http://localhost:8006', 'http://127.0.0.1:8006', ''];
+  getActiveTenantId() {
+    if (window.crmStore && typeof window.crmStore.getActiveTenantId === 'function') {
+      return window.crmStore.getActiveTenantId() || 'default';
+    }
+    return 'default';
   }
 
-  async fetchApi(endpoint, options = {}) {
-    for (const base of this.serverUrls) {
+  withTenantQuery(endpoint) {
+    const tenantId = this.getActiveTenantId();
+    if (!tenantId || /[?&]tenantId=/.test(endpoint)) return endpoint;
+    const sep = endpoint.includes('?') ? '&' : '?';
+    return `${endpoint}${sep}tenantId=${encodeURIComponent(tenantId)}`;
+  }
+
+  pollRealWhatsAppServer() {
+    const isLocalHost = ['localhost', '127.0.0.1'].includes(window.location.hostname);
+    this.serverUrls = isLocalHost
+      ? ['http://localhost:8006', 'http://127.0.0.1:8006', '']
+      : ['', 'http://localhost:8006', 'http://127.0.0.1:8006'];
+  }
+
+  async fetchApi(endpoint, options = {}, accountOverride = null) {
+    const scopedEndpoint = this.withTenantQuery(endpoint);
+    const tenantId = this.getActiveTenantId();
+    const targetAcc = accountOverride || this.getAccountById(this.pairingAccountId);
+    const customBase = targetAcc && targetAcc.server_url
+      ? targetAcc.server_url.replace(/\/+$/, '')
+      : '';
+    const candidates = customBase
+      ? [customBase, ...this.serverUrls.filter(u => u !== customBase)]
+      : this.serverUrls;
+
+    for (const base of candidates) {
       try {
-        const url = base ? `${base}${endpoint}` : endpoint;
-        const res = await fetch(url, options);
+        const url = base ? `${base}${scopedEndpoint}` : scopedEndpoint;
+        const headers = {
+          ...(options.headers || {}),
+          'x-tenant-id': tenantId
+        };
+        if (customBase && base === customBase && targetAcc?.api_key && !headers.apikey) {
+          headers.apikey = targetAcc.api_key;
+        }
+        const res = await fetch(url, { ...options, headers });
         if (res.ok) return await res.json();
       } catch (e) {}
     }
@@ -707,13 +741,13 @@ class WhatsAppManager {
     this.renderPairingBanner();
     this.populateEvolutionFormForAccount(newAcc.id);
 
-    // Inicia sessao no servidor Baileys local se disponivel
+    // Inicia sessao no servidor Baileys (24h em nuvem ou local) se disponivel
     window.crmStore.updateWhatsAppAccount(newAcc.id, { status: 'connecting' });
     this.fetchApi('/api/whatsapp/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId: newAcc.id, label: newAcc.label })
-    }).then(() => this.checkRealWhatsAppStatus());
+      body: JSON.stringify({ tenantId: this.getActiveTenantId(), accountId: newAcc.id, label: newAcc.label })
+    }, newAcc).then(() => this.checkRealWhatsAppStatus());
 
     if (window.mqUI) {
       window.mqUI.toast(`Canal "${newAcc.label}" criado! Escaneie o QR Code ou configure a Evolution API.`, { type: 'success' });
@@ -745,8 +779,8 @@ class WhatsAppManager {
     this.fetchApi('/api/whatsapp/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId: this.pairingAccountId, label: acc?.label || '' })
-    }).then(() => this.checkRealWhatsAppStatus());
+      body: JSON.stringify({ tenantId: this.getActiveTenantId(), accountId: this.pairingAccountId, label: acc?.label || '' })
+    }, acc).then(() => this.checkRealWhatsAppStatus());
   }
 
   selectPairingAccount(accountId) {
@@ -761,8 +795,8 @@ class WhatsAppManager {
       this.fetchApi('/api/whatsapp/connect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId, label: acc.label })
-      }).then(() => this.checkRealWhatsAppStatus());
+        body: JSON.stringify({ tenantId: this.getActiveTenantId(), accountId, label: acc.label })
+      }, acc).then(() => this.checkRealWhatsAppStatus());
     }
   }
 
@@ -771,8 +805,8 @@ class WhatsAppManager {
     this.fetchApi('/api/whatsapp/connect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ accountId: this.pairingAccountId, label: acc?.label || '' })
-    }).then(() => this.checkRealWhatsAppStatus());
+      body: JSON.stringify({ tenantId: this.getActiveTenantId(), accountId: this.pairingAccountId, label: acc?.label || '' })
+    }, acc).then(() => this.checkRealWhatsAppStatus());
   }
 
   populateEvolutionFormForAccount(accountId) {
@@ -961,17 +995,17 @@ class WhatsAppManager {
       qrContainer.innerHTML = `
         <div class="p-4 bg-light border rounded-3 text-center w-100">
           <i class="ti ti-server-off fs-8 text-muted d-block mb-2" aria-hidden="true"></i>
-          <h6 class="fw-bold text-dark mb-1">Motor WhatsApp local offline neste navegador</h6>
+          <h6 class="fw-bold text-dark mb-1">Motor WhatsApp offline neste momento</h6>
           <p class="text-muted small mb-3">
-            Para parear pelo QR Code em nuvem, configure sua <strong>Evolution API</strong> abaixo ou inicie o servidor local <code>node server/whatsapp-server.js</code>.
+            Para ficar online <strong>24h</strong>, conecte seu servidor na nuvem (<strong>Oracle Cloud / Evolution API</strong>) ou inicie localmente <code>node server/whatsapp-server.js</code>.
           </p>
           <button type="button" class="btn btn-sm btn-outline-primary" data-bs-toggle="collapse" data-bs-target="#evolutionApiConfigCollapse">
-            <i class="ti ti-settings me-1" aria-hidden="true"></i> Configurar Evolution API
+            <i class="ti ti-settings me-1" aria-hidden="true"></i> Configurar Servidor 24h / Evolution API
           </button>
         </div>
       `;
       if (qrStatusMsg) {
-        qrStatusMsg.innerHTML = `<span class="text-muted">Configure um servidor ou inicie o serviço Baileys.</span>`;
+        qrStatusMsg.innerHTML = `<span class="text-muted">Configure o servidor 24h na nuvem ou inicie o serviço Baileys local.</span>`;
       }
     }
   }
@@ -1013,8 +1047,8 @@ class WhatsAppManager {
       await this.fetchApi('/api/whatsapp/disconnect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId, remove: true })
-      });
+        body: JSON.stringify({ tenantId: this.getActiveTenantId(), accountId, remove: true })
+      }, acc);
       delete this.liveQrByAccount[accountId];
       window.crmStore.removeWhatsAppAccount(accountId);
       if (window.mqUI) window.mqUI.toast(`Canal "${acc.label}" removido.`, { type: 'info' });
@@ -1042,8 +1076,8 @@ class WhatsAppManager {
       await this.fetchApi('/api/whatsapp/disconnect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ accountId: targetId })
-      });
+        body: JSON.stringify({ tenantId: this.getActiveTenantId(), accountId: targetId })
+      }, acc);
 
       delete this.liveQrByAccount[targetId];
       window.crmStore.updateWhatsAppAccount(targetId, {
@@ -1350,27 +1384,33 @@ class WhatsAppManager {
 
   async sendRealWhatsAppMessage(phone, text, accountId = 'default') {
     const cleanPhone = (phone || '').replace(/\D/g, '');
-    const payload = JSON.stringify({ accountId: accountId || 'default', phone: cleanPhone, text });
+    const targetAccountId = accountId || 'default';
+    const tenantId = this.getActiveTenantId();
+    const acc = this.getAccountById(targetAccountId);
+    const payload = JSON.stringify({ tenantId, accountId: targetAccountId, phone: cleanPhone, text });
 
-    try {
-      const res = await fetch('http://localhost:8006/api/whatsapp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: payload
-      });
-      if (res.ok) return await res.json();
-    } catch (err) {
-      console.warn('[WhatsApp Manager] Erro no envio direto para 8006:', err);
+    const viaProxyOrLocal = await this.fetchApi('/api/whatsapp/send', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: payload
+    }, acc);
+    if (viaProxyOrLocal) return viaProxyOrLocal;
+
+    if (acc && acc.server_url && acc.instance_name) {
+      try {
+        const baseUrl = acc.server_url.replace(/\/+$/, '');
+        const headers = { 'Content-Type': 'application/json' };
+        if (acc.api_key) headers.apikey = acc.api_key;
+        const res = await fetch(`${baseUrl}/message/sendText/${encodeURIComponent(acc.instance_name)}`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({ number: cleanPhone, text })
+        });
+        if (res.ok) return await res.json();
+      } catch (e) {
+        console.warn('[WhatsApp Manager] Erro no envio via Evolution API:', e);
+      }
     }
-
-    try {
-      const res = await fetch('/api/whatsapp/send', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: payload
-      });
-      if (res.ok) return await res.json();
-    } catch (e) {}
 
     return null;
   }

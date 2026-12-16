@@ -1,0 +1,37 @@
+services:
+  whatsapp:
+    build:
+      context: ../..
+      dockerfile: deploy/oracle-whatsapp/Dockerfile
+    container_name: metrifiquese-whatsapp
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - WHATSAPP_PORT=8006
+      - WHATSAPP_DATA_DIR=/data
+    volumes:
+      - whatsapp_data:/data
+    expose:
+      - "8006"
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: metrifiquese-caddy
+    restart: unless-stopped
+    depends_on:
+      - whatsapp
+    env_file:
+      - .env
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  whatsapp_data:
+  caddy_data:
+  caddy_config:

@@ -18,7 +18,8 @@ export default defineConfig(({ mode }) => {
           server.middlewares.use(async (req, res, next) => {
             const rawUrl = req.url || '';
             const urlPath = rawUrl.split('?')[0];
-            if (urlPath === '/api/leads' || urlPath === '/api/webhook' || urlPath === '/api/v1/leads/webhook' || urlPath === '/api/whatsapp' || urlPath === '/api/v1/whatsapp/webhook') {
+            const waProxyMatch = urlPath.match(/^\/api\/whatsapp\/([a-zA-Z0-9_-]+)$/);
+            if (waProxyMatch || urlPath === '/api/leads' || urlPath === '/api/webhook' || urlPath === '/api/v1/leads/webhook' || urlPath === '/api/whatsapp' || urlPath === '/api/v1/whatsapp/webhook') {
               try {
                 // Parse query parameters
                 const queryStr = rawUrl.includes('?') ? rawUrl.split('?')[1] : '';
@@ -27,11 +28,16 @@ export default defineConfig(({ mode }) => {
                 for (const [k, v] of searchParams.entries()) {
                   query[k] = v;
                 }
+                if (waProxyMatch) {
+                  query.action = waProxyMatch[1];
+                }
                 req.query = query;
 
                 const { createRequire } = await import('module');
                 const reqRequire = createRequire(import.meta.url);
-                const handler = urlPath.includes('whatsapp') ? reqRequire('./api/whatsapp.js') : reqRequire('./api/_handler.js');
+                const handler = waProxyMatch
+                  ? reqRequire('./api/whatsapp-proxy.js')
+                  : (urlPath.includes('whatsapp') ? reqRequire('./api/whatsapp.js') : reqRequire('./api/_handler.js'));
                 return handler(req, res);
               } catch (e) {
                 console.error('[Vite API Dev Middleware Error]', e);

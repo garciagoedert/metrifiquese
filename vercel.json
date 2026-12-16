@@ -4,6 +4,7 @@
   "outputDirectory": "dist",
   "cleanUrls": true,
   "rewrites": [
+    { "source": "/api/whatsapp/:action", "destination": "/api/whatsapp-proxy?action=:action" },
     { "source": "/", "destination": "/index.html" },
     { "source": "/home", "destination": "/index.html" },
     { "source": "/src/html", "destination": "/src/html/dashboard.html" },

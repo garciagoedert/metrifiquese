@@ -1,0 +1,4 @@
+{$WHATSAPP_DOMAIN} {
+  encode zstd gzip
+  reverse_proxy whatsapp:8006
+}
