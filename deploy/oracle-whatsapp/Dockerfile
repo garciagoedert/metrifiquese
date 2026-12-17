@@ -15,7 +15,7 @@ RUN mkdir -p /data && chown -R node:node /app /data
 ENV NODE_ENV=production \
     WHATSAPP_PORT=8006 \
     WHATSAPP_DATA_DIR=/data \
-    AUTO_START_DEFAULT=true
+    AUTO_START_DEFAULT=false
 
 USER node
 EXPOSE 8006

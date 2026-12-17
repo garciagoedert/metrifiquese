@@ -550,7 +550,14 @@ class WhatsAppManager {
       const localAccounts = this.getAccounts();
 
       accountsList.forEach(remote => {
-        const match = localAccounts.find(a => a.id === remote.id);
+        let match = localAccounts.find(a => a.id === remote.id);
+        if (!match && (remote.status === 'connected' || remote.chatsCount > 0 || remote.id !== 'default')) {
+          match = window.crmStore.addWhatsAppAccount({
+            id: remote.id,
+            label: remote.user?.name || remote.label || remote.id
+          });
+          localAccounts.push(match);
+        }
         if (!match) return;
 
         if (remote.qr) {
@@ -658,29 +665,76 @@ class WhatsAppManager {
   }
 
   async syncRealChats() {
-    const realChats = await this.fetchApi('/api/whatsapp/chats?accountId=all');
-    if (realChats && Array.isArray(realChats) && realChats.length > 0) {
-      let updated = false;
-      realChats.forEach(rc => {
-        rc.account_id = rc.account_id || 'default';
-        const existing = window.crmStore.getWhatsAppChatById(rc.id);
-        if (!existing) {
-          window.crmStore.saveWhatsAppChat(rc);
-          updated = true;
-        } else if (rc.last_message && rc.last_message !== existing.last_message) {
-          existing.last_message = rc.last_message;
-          existing.last_message_time = rc.last_message_time;
-          existing.messages = rc.messages || existing.messages;
-          window.crmStore.saveWhatsAppChat(existing);
-          updated = true;
-        }
-      });
-      if (updated) {
-        this.renderAccountTabs();
-        this.renderChatList();
-        if (this.currentChatId) {
-          const chat = window.crmStore.getWhatsAppChatById(this.currentChatId);
-          if (chat) this.renderMessages(chat);
+    const rawChats = await this.fetchApi('/api/whatsapp/chats?accountId=all');
+    if (!rawChats || !Array.isArray(rawChats) || rawChats.length === 0) return;
+
+    const realChats = rawChats.filter(rc => {
+      if (!rc) return false;
+      const jid = rc.jid || '';
+      if (rc.id === 'chat-status' || jid === 'status@broadcast') return false;
+      if (jid.endsWith('@broadcast') || jid.endsWith('@g.us') || jid.endsWith('@newsletter')) return false;
+      return true;
+    });
+
+    let updated = false;
+    realChats.forEach(rc => {
+      rc.account_id = rc.account_id || 'default';
+      const existing = window.crmStore.getWhatsAppChatById(rc.id) || (rc.jid
+        ? window.crmStore.getWhatsAppChats(rc.account_id).find(c => c.jid === rc.jid)
+        : null);
+
+      if (!existing) {
+        window.crmStore.saveWhatsAppChat(rc);
+        updated = true;
+        return;
+      }
+
+      const remoteMsgs = Array.isArray(rc.messages) ? rc.messages : [];
+      const existingMsgs = Array.isArray(existing.messages) ? existing.messages : [];
+      const phoneChanged = rc.phone !== undefined && rc.phone !== existing.phone;
+      const jidChanged = Boolean(rc.jid && rc.jid !== existing.jid);
+      const nameImproved = Boolean(rc.name && rc.name !== existing.name && rc.name !== 'Eu' && (!existing.lead_id || existing.name === 'Eu' || existing.name.startsWith('+')));
+      const msgsChanged = remoteMsgs.length !== existingMsgs.length || (rc.last_message && rc.last_message !== existing.last_message);
+
+      if (msgsChanged || phoneChanged || jidChanged || nameImproved) {
+        const mergedMessages = [...remoteMsgs];
+        const remoteIds = new Set(remoteMsgs.map(m => m.id));
+        const now = Date.now();
+        existingMsgs.forEach(em => {
+          if (remoteIds.has(em.id)) return;
+          const isRecentOptimistic = em.from_me && em.timestamp && (now - em.timestamp) < 12000;
+          const hasTextMatch = remoteMsgs.some(rm => rm.from_me === em.from_me && rm.text === em.text);
+          if (isRecentOptimistic && !hasTextMatch) {
+            mergedMessages.push(em);
+          }
+        });
+
+        window.crmStore.saveWhatsAppChat({
+          ...existing,
+          jid: rc.jid || existing.jid,
+          lidJid: rc.lidJid || existing.lidJid,
+          pnJid: rc.pnJid || existing.pnJid,
+          phone: rc.phone !== undefined ? rc.phone : existing.phone,
+          name: existing.lead_id ? existing.name : (nameImproved ? rc.name : existing.name),
+          last_message: rc.last_message || existing.last_message,
+          last_message_time: rc.last_message_time || existing.last_message_time,
+          last_timestamp: rc.last_timestamp || existing.last_timestamp,
+          unread_count: Math.max(existing.unread_count || 0, rc.unread_count || 0),
+          messages: mergedMessages.length > 0 ? mergedMessages : existingMsgs
+        });
+        updated = true;
+      }
+    });
+
+    if (updated) {
+      this.linkLeadsWithChats();
+      this.renderAccountTabs();
+      this.renderChatList();
+      if (this.currentChatId) {
+        const chat = window.crmStore.getWhatsAppChatById(this.currentChatId);
+        if (chat) {
+          this.renderMessages(chat);
+          this.renderLeadPanel(chat);
         }
       }
     }
@@ -1378,16 +1432,22 @@ class WhatsAppManager {
 
     if (initialMsg && initialMsg.trim()) {
       window.crmStore.sendWhatsAppMessage(chat.id, initialMsg.trim());
-      this.sendRealWhatsAppMessage(cleanPhone, initialMsg.trim(), targetAccountId);
+      this.sendRealWhatsAppMessage(cleanPhone, initialMsg.trim(), targetAccountId, chat.jid || '');
     }
   }
 
-  async sendRealWhatsAppMessage(phone, text, accountId = 'default') {
+  async sendRealWhatsAppMessage(phone, text, accountId = 'default', jid = '') {
     const cleanPhone = (phone || '').replace(/\D/g, '');
     const targetAccountId = accountId || 'default';
     const tenantId = this.getActiveTenantId();
     const acc = this.getAccountById(targetAccountId);
-    const payload = JSON.stringify({ tenantId, accountId: targetAccountId, phone: cleanPhone, text });
+    const payload = JSON.stringify({
+      tenantId,
+      accountId: targetAccountId,
+      phone: cleanPhone,
+      jid: jid || undefined,
+      text
+    });
 
     const viaProxyOrLocal = await this.fetchApi('/api/whatsapp/send', {
       method: 'POST',
@@ -1396,7 +1456,7 @@ class WhatsAppManager {
     }, acc);
     if (viaProxyOrLocal) return viaProxyOrLocal;
 
-    if (acc && acc.server_url && acc.instance_name) {
+    if (acc && acc.server_url && acc.instance_name && cleanPhone) {
       try {
         const baseUrl = acc.server_url.replace(/\/+$/, '');
         const headers = { 'Content-Type': 'application/json' };
@@ -1700,7 +1760,7 @@ class WhatsAppManager {
               ${accounts.length > 1 && chatAcc ? `<span class="wa-channel-chip d-none d-sm-inline-flex"><span class="wa-status-dot" style="width:6px;height:6px;background-color:${safeAccColor};" aria-hidden="true"></span>via ${esc(chatAcc.label)}</span>` : ''}
             </div>
             <p class="mb-0 text-muted fs-2 text-truncate">
-              <i class="ti ti-phone me-1" aria-hidden="true"></i>${esc(chat.phone)} 
+              <i class="ti ti-phone me-1" aria-hidden="true"></i>${esc(chat.phone || 'Contato WhatsApp (LID)')} 
               <span class="mx-1">•</span> 
               <span class="text-success fw-semibold"><i class="ti ti-point-filled" aria-hidden="true"></i>WhatsApp ativo</span>
             </p>
@@ -1799,14 +1859,24 @@ class WhatsAppManager {
     const chat = window.crmStore.getWhatsAppChatById(this.currentChatId);
     window.crmStore.sendWhatsAppMessage(this.currentChatId, text);
 
-    if (chat && chat.phone) {
-      this.sendRealWhatsAppMessage(chat.phone, text, chat.account_id || 'default').then(res => {
+    if (chat && (chat.phone || chat.jid)) {
+      this.sendRealWhatsAppMessage(chat.phone || '', text, chat.account_id || 'default', chat.jid || '').then(res => {
+        const c = window.crmStore.getWhatsAppChatById(this.currentChatId);
         if (res && res.success) {
-          const c = window.crmStore.getWhatsAppChatById(this.currentChatId);
           if (c && c.messages && c.messages.length > 0) {
             c.messages[c.messages.length - 1].status = 'delivered';
+            if (res.messageId) c.messages[c.messages.length - 1].id = res.messageId;
             window.crmStore.saveWhatsAppChat(c);
             this.renderMessages(c);
+          }
+        } else {
+          if (c && c.messages && c.messages.length > 0) {
+            c.messages[c.messages.length - 1].status = 'failed';
+            window.crmStore.saveWhatsAppChat(c);
+            this.renderMessages(c);
+          }
+          if (window.mqUI) {
+            window.mqUI.toast('Não foi possível enviar a mensagem pelo WhatsApp. Verifique se o canal está conectado.', { type: 'danger' });
           }
         }
       });
@@ -1946,7 +2016,7 @@ class WhatsAppManager {
             <i class="ti ti-user-plus fs-7"></i>
           </div>
           <h6 class="fw-bold mb-1 text-dark">${esc(chat.name)}</h6>
-          <p class="text-muted small mb-3">${esc(chat.phone)}</p>
+          <p class="text-muted small mb-3">${esc(chat.phone || 'Contato WhatsApp (LID)')}</p>
           <div class="p-3 rounded-3 bg-light border text-start small text-muted mb-3" style="font-size: 12px;">
             Este contato ainda não possui ficha na sua Base de Leads do Metrifique-se.
           </div>

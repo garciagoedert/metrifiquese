@@ -1,8 +1,8 @@
 /**
  * Metrifique-se CRM - Multi-Instance WhatsApp Baileys Engine
  * Runs multiple concurrent WhatsApp Multi-Device WebSocket sessions isolated by tenant,
- * generates authentic QR codes per account, persists chat snapshots, and optionally
- * forwards inbound/outbound events to the CRM webhook.
+ * resolves @lid <-> phone numbers, syncs conversation history & contacts,
+ * persists chat snapshots, and optionally forwards live events to the CRM webhook.
  */
 
 const http = require('http');
@@ -27,6 +27,9 @@ const ALLOWED_ORIGINS = (process.env.WHATSAPP_ALLOWED_ORIGINS || '*')
   .map(s => s.trim())
   .filter(Boolean);
 const AUTO_START_DEFAULT = process.env.AUTO_START_DEFAULT !== 'false';
+
+const MAX_CHATS_PER_INSTANCE = 250;
+const MAX_MESSAGES_PER_CHAT = 60;
 
 // Multi-instance registry keyed by sessionKey (`tenantId__accountId` or `accountId` for default tenant)
 const instances = new Map();
@@ -73,31 +76,264 @@ function getChatsCachePath(sessionKey) {
   return path.join(CHATS_CACHE_DIR, `${sessionKey}.json`);
 }
 
-function loadCachedChats(sessionKey) {
-  const chatsMap = new Map();
+function isIgnoredJid(jid) {
+  if (!jid || typeof jid !== 'string') return true;
+  if (jid === 'status@broadcast') return true;
+  if (jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return true;
+  return false;
+}
+
+function extractJidDigits(jid) {
+  if (!jid || typeof jid !== 'string') return '';
+  return jid.split('@')[0].split(':')[0].replace(/\D/g, '');
+}
+
+function toTimestampMs(rawTs) {
+  if (!rawTs) return Date.now();
+  let num = rawTs;
+  if (typeof rawTs === 'object' && typeof rawTs.toNumber === 'function') {
+    num = rawTs.toNumber();
+  } else if (typeof rawTs === 'object' && rawTs.low !== undefined) {
+    num = Number(rawTs.low);
+  } else {
+    num = Number(rawTs);
+  }
+  if (!Number.isFinite(num) || num <= 0) return Date.now();
+  return num < 1e12 ? num * 1000 : num;
+}
+
+function formatTimePTBR(tsMs) {
+  const d = new Date(tsMs || Date.now());
+  const now = new Date();
+  const sameDay = d.getFullYear() === now.getFullYear()
+    && d.getMonth() === now.getMonth()
+    && d.getDate() === now.getDate();
+  const timePart = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  if (sameDay) return timePart;
+  const datePart = d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' });
+  return `${datePart} ${timePart}`;
+}
+
+function unwrapMessageContent(raw) {
+  let msg = raw;
+  for (let i = 0; i < 4 && msg && typeof msg === 'object'; i++) {
+    if (msg.ephemeralMessage?.message) msg = msg.ephemeralMessage.message;
+    else if (msg.viewOnceMessage?.message) msg = msg.viewOnceMessage.message;
+    else if (msg.viewOnceMessageV2?.message) msg = msg.viewOnceMessageV2.message;
+    else if (msg.viewOnceMessageV2Extension?.message) msg = msg.viewOnceMessageV2Extension.message;
+    else if (msg.documentWithCaptionMessage?.message) msg = msg.documentWithCaptionMessage.message;
+    else if (msg.editedMessage?.message) msg = msg.editedMessage.message;
+    else break;
+  }
+  return msg;
+}
+
+function extractMessageText(rawMessage) {
+  const msg = unwrapMessageContent(rawMessage);
+  if (!msg || typeof msg !== 'object') return '';
+
+  if (typeof msg.conversation === 'string' && msg.conversation) return msg.conversation;
+  if (msg.extendedTextMessage?.text) return msg.extendedTextMessage.text;
+  if (msg.imageMessage) return msg.imageMessage.caption || '[Imagem]';
+  if (msg.videoMessage) return msg.videoMessage.caption || '[Vídeo]';
+  if (msg.audioMessage) return msg.audioMessage.ptt ? '[Áudio de voz]' : '[Áudio]';
+  if (msg.ptvMessage) return '[Vídeo curto]';
+  if (msg.documentMessage) {
+    const fileName = msg.documentMessage.fileName || msg.documentMessage.title || '';
+    return fileName ? `[Documento: ${fileName}]` : '[Documento]';
+  }
+  if (msg.stickerMessage) return '[Figurinha]';
+  if (msg.contactMessage) return `[Contato: ${msg.contactMessage.displayName || 'WhatsApp'}]`;
+  if (msg.contactsArrayMessage) return '[Contatos]';
+  if (msg.locationMessage || msg.liveLocationMessage) return '[Localização]';
+  if (msg.reactionMessage?.text) return `Reagiu com ${msg.reactionMessage.text}`;
+  if (msg.pollCreationMessage?.name) return `[Enquete: ${msg.pollCreationMessage.name}]`;
+  return '';
+}
+
+function loadLidMappingsFromAuthDir(inst) {
+  inst.lidToPnMap.clear();
+  inst.pnToLidMap.clear();
+
   try {
-    const cacheFile = getChatsCachePath(sessionKey);
-    if (!fs.existsSync(cacheFile)) return chatsMap;
-    const raw = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
-    if (Array.isArray(raw)) {
-      raw.forEach(chat => {
-        if (chat && chat.jid) {
-          chatsMap.set(chat.jid, chat);
+    if (!fs.existsSync(inst.authDir)) return;
+    const files = fs.readdirSync(inst.authDir);
+    for (const file of files) {
+      if (!file.startsWith('lid-mapping-') || !file.endsWith('.json')) continue;
+      try {
+        const raw = JSON.parse(fs.readFileSync(path.join(inst.authDir, file), 'utf8'));
+        const val = String(raw || '').replace(/\D/g, '');
+        if (!val) continue;
+
+        if (file.endsWith('_reverse.json')) {
+          const lidDigits = file.slice('lid-mapping-'.length, -'_reverse.json'.length).replace(/\D/g, '');
+          if (lidDigits) {
+            inst.lidToPnMap.set(lidDigits, val);
+            inst.pnToLidMap.set(val, lidDigits);
+          }
+        } else {
+          const pnDigits = file.slice('lid-mapping-'.length, -'.json'.length).replace(/\D/g, '');
+          if (pnDigits) {
+            inst.pnToLidMap.set(pnDigits, val);
+            inst.lidToPnMap.set(val, pnDigits);
+          }
         }
-      });
+      } catch (_) {}
     }
   } catch (e) {
-    console.warn(`[WhatsApp:${sessionKey}] Nao foi possivel carregar cache de conversas:`, e.message);
+    console.warn(`[WhatsApp:${inst.key}] Erro ao carregar mapeamentos LID:`, e.message);
+  }
+}
+
+function recordLidPnPair(inst, lidDigits, pnDigits) {
+  const cleanLid = String(lidDigits || '').replace(/\D/g, '');
+  const cleanPn = String(pnDigits || '').replace(/\D/g, '');
+  if (!cleanLid || !cleanPn) return;
+  inst.lidToPnMap.set(cleanLid, cleanPn);
+  inst.pnToLidMap.set(cleanPn, cleanLid);
+}
+
+async function resolvePhoneForJid(inst, jid, remoteJidAlt = '') {
+  if (!jid || typeof jid !== 'string') return '';
+
+  if (remoteJidAlt && remoteJidAlt.endsWith('@s.whatsapp.net')) {
+    const pn = extractJidDigits(remoteJidAlt);
+    if (pn && jid.endsWith('@lid')) {
+      recordLidPnPair(inst, extractJidDigits(jid), pn);
+    }
+    return pn;
+  }
+
+  if (jid.endsWith('@s.whatsapp.net')) {
+    return extractJidDigits(jid);
+  }
+
+  if (jid.endsWith('@lid')) {
+    const lidDigits = extractJidDigits(jid);
+    if (!lidDigits) return '';
+
+    const memPn = inst.lidToPnMap.get(lidDigits);
+    if (memPn) return memPn;
+
+    try {
+      const reverseFile = path.join(inst.authDir, `lid-mapping-${lidDigits}_reverse.json`);
+      if (fs.existsSync(reverseFile)) {
+        const pnFromFile = String(JSON.parse(fs.readFileSync(reverseFile, 'utf8')) || '').replace(/\D/g, '');
+        if (pnFromFile) {
+          recordLidPnPair(inst, lidDigits, pnFromFile);
+          return pnFromFile;
+        }
+      }
+    } catch (_) {}
+
+    if (inst.sock?.signalRepository?.lidMapping?.getPNForLID) {
+      try {
+        const mapped = await inst.sock.signalRepository.lidMapping.getPNForLID(jid);
+        const pn = extractJidDigits(String(mapped || ''));
+        if (pn) {
+          recordLidPnPair(inst, lidDigits, pn);
+          return pn;
+        }
+      } catch (_) {}
+    }
+  }
+
+  return '';
+}
+
+function getContactDisplayName(inst, jid, phone = '') {
+  const keys = [jid];
+  if (phone) keys.push(`${phone}@s.whatsapp.net`);
+  const lid = phone ? inst.pnToLidMap.get(phone) : '';
+  if (lid) keys.push(`${lid}@lid`);
+
+  for (const k of keys) {
+    if (k && inst.contactsMap.has(k)) {
+      const name = inst.contactsMap.get(k);
+      if (name) return name;
+    }
+  }
+  return '';
+}
+
+function healChatWithMappings(inst, chat) {
+  if (!chat) return;
+  if (chat.jid && chat.jid.endsWith('@lid')) {
+    const lidDigits = extractJidDigits(chat.jid);
+    chat.lidJid = chat.jid;
+    const pn = inst.lidToPnMap.get(lidDigits);
+    if (pn) {
+      chat.phone = `+${pn}`;
+      chat.pnJid = `${pn}@s.whatsapp.net`;
+    } else if (chat.phone && extractJidDigits(chat.phone) === lidDigits) {
+      // Remove falso telefone composto pelos dígitos internos do @lid
+      chat.phone = '';
+    }
+  } else if (chat.jid && chat.jid.endsWith('@s.whatsapp.net')) {
+    const pn = extractJidDigits(chat.jid);
+    chat.pnJid = chat.jid;
+    chat.phone = pn ? `+${pn}` : chat.phone;
+    const lid = pn ? inst.pnToLidMap.get(pn) : '';
+    if (lid) chat.lidJid = `${lid}@lid`;
+  }
+
+  const pnDigits = chat.phone ? chat.phone.replace(/\D/g, '') : '';
+  const contactName = getContactDisplayName(inst, chat.jid, pnDigits);
+  if (contactName && (!chat.name || chat.name === 'Eu' || chat.name.startsWith('+') || chat.name.startsWith('Contato'))) {
+    chat.name = contactName;
+  }
+}
+
+function loadCachedChats(inst) {
+  const chatsMap = new Map();
+  try {
+    const cacheFile = getChatsCachePath(inst.key);
+    if (!fs.existsSync(cacheFile)) return chatsMap;
+    const raw = JSON.parse(fs.readFileSync(cacheFile, 'utf8'));
+    if (!Array.isArray(raw)) return chatsMap;
+
+    const lidDigitsSet = new Set();
+    raw.forEach(c => {
+      if (c?.jid && c.jid.endsWith('@lid')) {
+        lidDigitsSet.add(extractJidDigits(c.jid));
+      }
+    });
+
+    raw.forEach(chat => {
+      if (!chat || !chat.jid || isIgnoredJid(chat.jid)) return;
+      // Remove duplicata falsa antiga `<lid>@s.whatsapp.net`
+      if (chat.jid.endsWith('@s.whatsapp.net') && lidDigitsSet.has(extractJidDigits(chat.jid))) {
+        return;
+      }
+      healChatWithMappings(inst, chat);
+      if (!Array.isArray(chat.messages)) chat.messages = [];
+      chatsMap.set(chat.jid, chat);
+    });
+  } catch (e) {
+    console.warn(`[WhatsApp:${inst.key}] Nao foi possivel carregar cache de conversas:`, e.message);
   }
   return chatsMap;
 }
 
+function trimInstanceChats(inst) {
+  if (inst.chatsMap.size <= MAX_CHATS_PER_INSTANCE) return;
+  const sorted = Array.from(inst.chatsMap.values())
+    .sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0))
+    .slice(0, MAX_CHATS_PER_INSTANCE);
+  inst.chatsMap.clear();
+  for (const chat of sorted) {
+    inst.chatsMap.set(chat.jid, chat);
+  }
+}
+
 function saveCachedChatsNow(inst) {
   try {
+    trimInstanceChats(inst);
     if (!fs.existsSync(CHATS_CACHE_DIR)) {
       fs.mkdirSync(CHATS_CACHE_DIR, { recursive: true });
     }
-    const serialized = Array.from(inst.chatsMap.values());
+    const serialized = Array.from(inst.chatsMap.values())
+      .sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
     fs.writeFileSync(getChatsCachePath(inst.key), JSON.stringify(serialized), 'utf8');
   } catch (e) {
     console.warn(`[WhatsApp:${inst.key}] Erro ao salvar cache de conversas:`, e.message);
@@ -111,7 +347,7 @@ function scheduleSaveChats(inst) {
   const timer = setTimeout(() => {
     chatSaveTimers.delete(inst.key);
     saveCachedChatsNow(inst);
-  }, 500);
+  }, 600);
   chatSaveTimers.set(inst.key, timer);
 }
 
@@ -130,7 +366,7 @@ function createInitialState(accountId, label, tenantId = 'default') {
     accountId,
     tenantId,
     label: label || (accountId === 'default' ? 'WhatsApp Principal' : accountId),
-    status: 'disconnected', // 'disconnected', 'connecting', 'qrcode', 'connected'
+    status: 'disconnected',
     qr: null,
     qrRaw: null,
     user: null,
@@ -158,8 +394,13 @@ function getOrCreateInstance(rawAccountId = 'default', label = '', rawTenantId =
       reconnectTimer: null,
       reconnectAttempts: 0,
       state: createInitialState(accountId, label, tenantId),
-      chatsMap: loadCachedChats(sessionKey)
+      lidToPnMap: new Map(),
+      pnToLidMap: new Map(),
+      contactsMap: new Map(),
+      chatsMap: new Map()
     };
+    loadLidMappingsFromAuthDir(inst);
+    inst.chatsMap = loadCachedChats(inst);
     instances.set(sessionKey, inst);
   } else if (label && label.trim()) {
     inst.label = label.trim();
@@ -241,6 +482,150 @@ async function forwardWebhookEvent(inst, msgData) {
   }
 }
 
+function ingestContact(inst, contact) {
+  if (!contact) return;
+  const displayName = (contact.name || contact.notify || contact.verifiedName || '').trim();
+  const id = contact.id || '';
+  const lid = contact.lid || (id.endsWith('@lid') ? id : '');
+  const pnRaw = contact.phoneNumber || (id.endsWith('@s.whatsapp.net') ? id : '');
+  const pnDigits = pnRaw ? extractJidDigits(pnRaw) : '';
+  const lidDigits = lid ? extractJidDigits(lid) : '';
+
+  if (lidDigits && pnDigits) {
+    recordLidPnPair(inst, lidDigits, pnDigits);
+  }
+
+  if (displayName) {
+    if (id) inst.contactsMap.set(id, displayName);
+    if (lid) inst.contactsMap.set(lid, displayName);
+    if (pnDigits) inst.contactsMap.set(`${pnDigits}@s.whatsapp.net`, displayName);
+  }
+
+  for (const chat of inst.chatsMap.values()) {
+    const chatDigits = extractJidDigits(chat.jid);
+    if (chat.jid === id || chat.jid === lid || (pnDigits && (chat.pnJid === `${pnDigits}@s.whatsapp.net` || chatDigits === lidDigits))) {
+      healChatWithMappings(inst, chat);
+    }
+  }
+}
+
+function findOrCreateChatBucket(inst, jid, resolvedPhone = '', fallbackName = '', tsMs = Date.now()) {
+  const digits = extractJidDigits(jid);
+  const lidJid = jid.endsWith('@lid')
+    ? jid
+    : (resolvedPhone && inst.pnToLidMap.get(resolvedPhone) ? `${inst.pnToLidMap.get(resolvedPhone)}@lid` : '');
+  const pnJid = resolvedPhone
+    ? `${resolvedPhone}@s.whatsapp.net`
+    : (jid.endsWith('@s.whatsapp.net') ? jid : '');
+
+  let chat = inst.chatsMap.get(jid)
+    || (lidJid && inst.chatsMap.get(lidJid))
+    || (pnJid && inst.chatsMap.get(pnJid));
+
+  // Evita duplicata caso já exista conversa pelo mesmo número
+  if (!chat && resolvedPhone) {
+    for (const candidate of inst.chatsMap.values()) {
+      const candidatePhone = (candidate.phone || '').replace(/\D/g, '');
+      if (candidatePhone && candidatePhone.slice(-10) === resolvedPhone.slice(-10)) {
+        chat = candidate;
+        break;
+      }
+    }
+  }
+
+  if (!chat) {
+    const slug = resolvedPhone || digits || Date.now();
+    chat = {
+      id: inst.accountId === 'default' ? `chat-${slug}` : `chat-${inst.accountId}-${slug}`,
+      account_id: inst.accountId,
+      tenant_id: inst.tenantId,
+      jid,
+      lidJid: lidJid || undefined,
+      pnJid: pnJid || undefined,
+      phone: resolvedPhone ? `+${resolvedPhone}` : '',
+      name: fallbackName || (resolvedPhone ? `+${resolvedPhone}` : 'Contato WhatsApp'),
+      avatar: '../assets/images/profile/user-1.jpg',
+      last_message: '',
+      last_message_time: formatTimePTBR(tsMs),
+      last_timestamp: tsMs,
+      unread_count: 0,
+      messages: []
+    };
+    inst.chatsMap.set(jid, chat);
+  } else {
+    if (resolvedPhone) {
+      chat.phone = `+${resolvedPhone}`;
+      chat.pnJid = `${resolvedPhone}@s.whatsapp.net`;
+    }
+    if (lidJid) chat.lidJid = lidJid;
+    if (fallbackName && (!chat.name || chat.name === 'Eu' || chat.name.startsWith('+') || chat.name === 'Contato WhatsApp')) {
+      chat.name = fallbackName;
+    }
+  }
+
+  healChatWithMappings(inst, chat);
+  return chat;
+}
+
+async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
+  const key = m?.key;
+  if (!key || !key.remoteJid) return false;
+  const jid = key.remoteJid;
+  if (isIgnoredJid(jid)) return false;
+
+  const text = extractMessageText(m.message);
+  if (!text) return false;
+
+  const tsMs = toTimestampMs(m.messageTimestamp);
+  const isMe = key.fromMe === true;
+  const resolvedPhone = await resolvePhoneForJid(inst, jid, key.remoteJidAlt || '');
+  const contactName = getContactDisplayName(inst, jid, resolvedPhone);
+  const pushName = contactName || (!isMe && m.pushName ? m.pushName : '') || (resolvedPhone ? `+${resolvedPhone}` : 'Contato WhatsApp');
+
+  const chat = findOrCreateChatBucket(inst, jid, resolvedPhone, pushName, tsMs);
+  const msgId = key.id || `msg-${tsMs}-${Math.random().toString(36).slice(2, 6)}`;
+
+  if (!Array.isArray(chat.messages)) chat.messages = [];
+  if (chat.messages.some(existing => existing.id === msgId)) {
+    return false;
+  }
+
+  chat.messages.push({
+    id: msgId,
+    from_me: isMe,
+    text,
+    time: formatTimePTBR(tsMs),
+    timestamp: tsMs,
+    status: isMe ? 'delivered' : 'read',
+    sender_name: isMe ? 'Atendente' : chat.name
+  });
+
+  chat.messages.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
+  if (chat.messages.length > MAX_MESSAGES_PER_CHAT) {
+    chat.messages = chat.messages.slice(-MAX_MESSAGES_PER_CHAT);
+  }
+
+  const latestMsg = chat.messages[chat.messages.length - 1];
+  if (latestMsg && (latestMsg.timestamp || tsMs) >= (chat.last_timestamp || 0)) {
+    chat.last_message = latestMsg.text;
+    chat.last_message_time = latestMsg.time;
+    chat.last_timestamp = latestMsg.timestamp || tsMs;
+  }
+
+  if (!fromHistory && !isMe) {
+    chat.unread_count = (chat.unread_count || 0) + 1;
+  }
+
+  if (!fromHistory) {
+    forwardWebhookEvent(inst, {
+      ...m,
+      resolvedPhone: resolvedPhone || undefined
+    });
+  }
+
+  return true;
+}
+
 async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId = 'default') {
   const inst = getOrCreateInstance(rawAccountId, label, rawTenantId);
   if ((inst.sock && inst.state.status === 'connected') || inst.starting) {
@@ -260,6 +645,7 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
   if (!fs.existsSync(inst.authDir)) {
     fs.mkdirSync(inst.authDir, { recursive: true });
   }
+  loadLidMappingsFromAuthDir(inst);
 
   try {
     const { state, saveCreds } = await useMultiFileAuthState(inst.authDir);
@@ -285,13 +671,79 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
       printQRInTerminal: false,
       auth: state,
       browser: ['Metrifique-se CRM', 'Chrome', '120.0.0.0'],
-      syncFullHistory: false
+      syncFullHistory: true
     });
 
     inst.sock = sock;
     inst.starting = false;
 
-    sock.ev.on('creds.update', saveCreds);
+    sock.ev.on('creds.update', async () => {
+      await saveCreds();
+      loadLidMappingsFromAuthDir(inst);
+    });
+
+    sock.ev.on('contacts.upsert', (contacts) => {
+      if (!Array.isArray(contacts)) return;
+      contacts.forEach(c => ingestContact(inst, c));
+      scheduleSaveChats(inst);
+    });
+
+    sock.ev.on('contacts.update', (contacts) => {
+      if (!Array.isArray(contacts)) return;
+      contacts.forEach(c => ingestContact(inst, c));
+      scheduleSaveChats(inst);
+    });
+
+    sock.ev.on('chats.upsert', async (chats) => {
+      if (!Array.isArray(chats)) return;
+      let touched = false;
+      for (const ch of chats) {
+        if (!ch?.id || isIgnoredJid(ch.id)) continue;
+        const resolvedPhone = await resolvePhoneForJid(inst, ch.id);
+        const tsMs = toTimestampMs(ch.conversationTimestamp);
+        const name = ch.name || getContactDisplayName(inst, ch.id, resolvedPhone);
+        const bucket = findOrCreateChatBucket(inst, ch.id, resolvedPhone, name, tsMs);
+        if (typeof ch.unreadCount === 'number' && ch.unreadCount > (bucket.unread_count || 0)) {
+          bucket.unread_count = ch.unreadCount;
+        }
+        touched = true;
+      }
+      if (touched) scheduleSaveChats(inst);
+    });
+
+    sock.ev.on('messaging-history.set', async ({ chats, contacts, messages }) => {
+      console.log(`[Baileys:${inst.key}] Historico recebido: ${contacts?.length || 0} contatos, ${chats?.length || 0} chats, ${messages?.length || 0} mensagens`);
+
+      if (Array.isArray(contacts)) {
+        contacts.forEach(c => ingestContact(inst, c));
+      }
+
+      if (Array.isArray(chats)) {
+        for (const ch of chats) {
+          if (!ch?.id || isIgnoredJid(ch.id)) continue;
+          const resolvedPhone = await resolvePhoneForJid(inst, ch.id);
+          const tsMs = toTimestampMs(ch.conversationTimestamp);
+          const name = ch.name || getContactDisplayName(inst, ch.id, resolvedPhone);
+          const bucket = findOrCreateChatBucket(inst, ch.id, resolvedPhone, name, tsMs);
+          if (typeof ch.unreadCount === 'number') {
+            bucket.unread_count = Math.max(bucket.unread_count || 0, ch.unreadCount);
+          }
+        }
+      }
+
+      if (Array.isArray(messages) && messages.length > 0) {
+        const sortedMsgs = [...messages].sort((a, b) => toTimestampMs(a.messageTimestamp) - toTimestampMs(b.messageTimestamp));
+        for (const m of sortedMsgs) {
+          await upsertMessageIntoChat(inst, m, { fromHistory: true });
+        }
+      }
+
+      loadLidMappingsFromAuthDir(inst);
+      for (const chat of inst.chatsMap.values()) {
+        healChatWithMappings(inst, chat);
+      }
+      saveCachedChatsNow(inst);
+    });
 
     sock.ev.on('connection.update', async (update) => {
       const { connection, lastDisconnect, qr } = update;
@@ -350,10 +802,13 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
 
       if (connection === 'close') {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        const isLoggedOut = statusCode === DisconnectReason.loggedOut;
+        const isUnpairedQrTimeout = !state.creds?.me && (statusCode === DisconnectReason.timedOut || statusCode === 408);
+        const shouldReconnect = !isLoggedOut && !isUnpairedQrTimeout;
+
         console.log(`[Baileys:${inst.key}] Conexao encerrada. Motivo: ${statusCode}. Reconectar? ${shouldReconnect}`);
 
-        if (statusCode === DisconnectReason.loggedOut) {
+        if (isLoggedOut) {
           inst.sock = null;
           inst.reconnectAttempts = 0;
           inst.state.status = 'disconnected';
@@ -364,6 +819,13 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
           try {
             fs.rmSync(inst.authDir, { recursive: true, force: true });
           } catch (e) {}
+        } else if (isUnpairedQrTimeout) {
+          inst.sock = null;
+          inst.reconnectAttempts = 0;
+          inst.state.status = 'disconnected';
+          inst.state.qr = null;
+          inst.state.qrRaw = null;
+          inst.state.lastError = 'QR Code expirou sem leitura. Clique em Atualizar QR Code quando for parear.';
         } else if (instances.has(inst.key)) {
           inst.sock = null;
           inst.state.status = 'connecting';
@@ -384,60 +846,8 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
 
       let touched = false;
       for (const m of messages) {
-        const key = m.key;
-        if (!key || !key.remoteJid) continue;
-        const jid = key.remoteJid;
-        if (jid.endsWith('@g.us')) continue; // ignora grupos
-
-        const text = m.message?.conversation ||
-                     m.message?.extendedTextMessage?.text ||
-                     m.message?.imageMessage?.caption ||
-                     '';
-
-        const phone = jid.split('@')[0];
-        const isMe = key.fromMe === true;
-        const pushName = m.pushName || (isMe ? 'Eu' : `+${phone}`);
-
-        let chat = inst.chatsMap.get(jid);
-        if (!chat) {
-          chat = {
-            id: inst.accountId === 'default' ? `chat-${phone}` : `chat-${inst.accountId}-${phone}`,
-            account_id: inst.accountId,
-            tenant_id: inst.tenantId,
-            jid,
-            phone: `+${phone}`,
-            name: pushName,
-            avatar: '../assets/images/profile/user-1.jpg',
-            last_message: text,
-            last_message_time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-            unread_count: isMe ? 0 : 1,
-            messages: []
-          };
-          inst.chatsMap.set(jid, chat);
-          touched = true;
-        }
-
-        if (text) {
-          chat.last_message = text;
-          chat.last_message_time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-          if (!isMe) chat.unread_count++;
-
-          chat.messages.push({
-            id: key.id || 'msg-' + Date.now(),
-            from_me: isMe,
-            text,
-            time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-            status: isMe ? 'delivered' : 'read',
-            sender_name: isMe ? 'Atendente' : pushName
-          });
-
-          if (chat.messages.length > 100) {
-            chat.messages.shift();
-          }
-
-          touched = true;
-          forwardWebhookEvent(inst, m);
-        }
+        const changed = await upsertMessageIntoChat(inst, m, { fromHistory: false });
+        if (changed) touched = true;
       }
 
       if (touched) {
@@ -455,6 +865,47 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
     inst.state.updatedAt = new Date().toISOString();
     return inst;
   }
+}
+
+async function resolveTargetSendJid(inst, rawNumber = '', rawJid = '') {
+  const cleanDigits = (rawNumber || '').replace(/\D/g, '');
+  const trimmedJid = String(rawJid || '').trim();
+
+  // 1. Se o frontend informou o JID exato (ex: contato @lid), resolve o número real se conhecido ou usa o próprio @lid
+  if (trimmedJid) {
+    if (trimmedJid.endsWith('@lid')) {
+      const chat = inst.chatsMap.get(trimmedJid);
+      if (chat?.pnJid) return chat.pnJid;
+      const pn = await resolvePhoneForJid(inst, trimmedJid);
+      if (pn) return `${pn}@s.whatsapp.net`;
+      return trimmedJid;
+    }
+    if (trimmedJid.endsWith('@s.whatsapp.net')) {
+      const jidDigits = extractJidDigits(trimmedJid);
+      // Garante que não é um falso @s.whatsapp.net criado a partir de um @lid
+      const maybeLid = `${jidDigits}@lid`;
+      if (inst.chatsMap.has(maybeLid)) {
+        const lidChat = inst.chatsMap.get(maybeLid);
+        if (lidChat?.pnJid) return lidChat.pnJid;
+        const pn = await resolvePhoneForJid(inst, maybeLid);
+        return pn ? `${pn}@s.whatsapp.net` : maybeLid;
+      }
+      return trimmedJid;
+    }
+  }
+
+  // 2. Se enviaram só `phone`, verifica se os dígitos correspondem a um chat `@lid` conhecido
+  if (cleanDigits) {
+    const lidCandidate = `${cleanDigits}@lid`;
+    if (inst.chatsMap.has(lidCandidate)) {
+      const chat = inst.chatsMap.get(lidCandidate);
+      if (chat?.pnJid) return chat.pnJid;
+      const pn = await resolvePhoneForJid(inst, lidCandidate);
+      return pn ? `${pn}@s.whatsapp.net` : lidCandidate;
+    }
+  }
+
+  return resolveWhatsAppJid(inst, cleanDigits);
 }
 
 async function resolveWhatsAppJid(inst, rawNumber) {
@@ -616,6 +1067,9 @@ const server = http.createServer(async (req, res) => {
       inst.starting = false;
       inst.reconnectAttempts = 0;
       inst.chatsMap.clear();
+      inst.lidToPnMap.clear();
+      inst.pnToLidMap.clear();
+      inst.contactsMap.clear();
       inst.state = createInitialState(inst.accountId, inst.label, inst.tenantId);
 
       if (shouldRemove && inst.accountId !== 'default') {
@@ -633,7 +1087,7 @@ const server = http.createServer(async (req, res) => {
     }));
   }
 
-  // ROUTE 4: List chats scoped strictly to tenantId (specific accountId or all for that tenant)
+  // ROUTE 4: List chats scoped strictly to tenantId (sorted most recent first)
   if (pathname === '/api/whatsapp/chats' || pathname === '/chats') {
     const tenantId = normalizeTenantId(queryTenantId);
     const filterId = queryAccountId;
@@ -649,6 +1103,8 @@ const server = http.createServer(async (req, res) => {
         }
       }
     }
+
+    allChats.sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
 
     res.setHeader('Content-Type', 'application/json');
     res.statusCode = 200;
@@ -668,12 +1124,13 @@ const server = http.createServer(async (req, res) => {
       const tenantId = normalizeTenantId(body.tenantId || queryTenantId);
       const targetId = sanitizeSegment(body.accountId || queryAccountId || 'default', 'default');
       const phone = (body.phone || body.number || '').replace(/\D/g, '');
+      const jid = String(body.jid || '').trim();
       const text = body.text || body.message || '';
 
-      if (!phone || !text) {
+      if ((!phone && !jid) || !text) {
         res.setHeader('Content-Type', 'application/json');
         res.statusCode = 400;
-        return res.end(JSON.stringify({ error: 'phone e text sao obrigatorios.' }));
+        return res.end(JSON.stringify({ error: 'phone/jid e text sao obrigatorios.' }));
       }
 
       const inst = instances.get(makeSessionKey(tenantId, targetId));
@@ -683,24 +1140,41 @@ const server = http.createServer(async (req, res) => {
         return res.end(JSON.stringify({ error: `WhatsApp (${targetId}) nao esta conectado no momento.` }));
       }
 
-      const targetJid = await resolveWhatsAppJid(inst, phone);
+      const targetJid = await resolveTargetSendJid(inst, phone, jid);
+      if (!targetJid) {
+        res.setHeader('Content-Type', 'application/json');
+        res.statusCode = 400;
+        return res.end(JSON.stringify({ error: 'Nao foi possivel resolver o destinatario no WhatsApp.' }));
+      }
+
       console.log(`[Baileys:${inst.key}] Enviando mensagem para JID: ${targetJid}`);
 
       const sent = await inst.sock.sendMessage(targetJid, { text });
+      const msgId = sent?.key?.id || 'msg-' + Date.now();
+      const nowMs = Date.now();
+      const timeStr = formatTimePTBR(nowMs);
 
-      const chat = inst.chatsMap.get(targetJid);
+      const chat = inst.chatsMap.get(jid) || inst.chatsMap.get(targetJid);
       if (chat) {
-        chat.last_message = text;
-        chat.last_message_time = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-        chat.messages.push({
-          id: sent.key.id || 'msg-' + Date.now(),
-          from_me: true,
-          text,
-          time: new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
-          status: 'delivered',
-          sender_name: 'Atendente'
-        });
-        scheduleSaveChats(inst);
+        if (!Array.isArray(chat.messages)) chat.messages = [];
+        if (!chat.messages.some(m => m.id === msgId)) {
+          chat.last_message = text;
+          chat.last_message_time = timeStr;
+          chat.last_timestamp = nowMs;
+          chat.messages.push({
+            id: msgId,
+            from_me: true,
+            text,
+            time: timeStr,
+            timestamp: nowMs,
+            status: 'delivered',
+            sender_name: 'Atendente'
+          });
+          if (chat.messages.length > MAX_MESSAGES_PER_CHAT) {
+            chat.messages = chat.messages.slice(-MAX_MESSAGES_PER_CHAT);
+          }
+          scheduleSaveChats(inst);
+        }
       }
 
       res.setHeader('Content-Type', 'application/json');
@@ -709,7 +1183,8 @@ const server = http.createServer(async (req, res) => {
         success: true,
         accountId: inst.accountId,
         tenantId: inst.tenantId,
-        messageId: sent.key.id
+        messageId: msgId,
+        jid: targetJid
       }));
     } catch (err) {
       console.error('[Send Error]', err);

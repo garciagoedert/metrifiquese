@@ -2767,17 +2767,22 @@ class LocalCRMStore {
     return accounts.find(a => a.id === accountId) || accounts[0] || null;
   }
 
-  addWhatsAppAccount({ label = '', color = '', server_url = '', api_key = '', instance_name = '' } = {}) {
+  addWhatsAppAccount({ id = '', label = '', color = '', server_url = '', api_key = '', instance_name = '' } = {}) {
     const tenantId = this.getActiveTenantId();
     const data = this.getData();
     if (!data.whatsapp_accounts) data.whatsapp_accounts = {};
     const existing = this.getWhatsAppAccounts();
 
+    if (id) {
+      const already = existing.find(a => a.id === id);
+      if (already) return already;
+    }
+
     const palette = ['#143E2B', '#1D4ED8', '#7C3AED', '#B45309', '#0F766E'];
     const nextColor = color || palette[existing.length % palette.length];
     const cleanLabel = (label || `WhatsApp ${existing.length + 1}`).trim();
     const slugBase = cleanLabel.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || `canal-${existing.length + 1}`;
-    const accountId = `wa-${Date.now()}`;
+    const accountId = (id || `wa-${Date.now()}`).trim();
 
     const newAccount = {
       id: accountId,
@@ -2893,8 +2898,15 @@ class LocalCRMStore {
         changed = true;
       }
 
+      if (chat.id === 'chat-status' || (chat.jid && (chat.jid === 'status@broadcast' || chat.jid.endsWith('@broadcast') || chat.jid.endsWith('@g.us') || chat.jid.endsWith('@newsletter')))) {
+        changed = true;
+        continue;
+      }
+
       const digits = (chat.phone || '').replace(/\D/g, '').slice(-8);
-      const dedupeKey = digits ? `${chat.account_id}::${digits}` : `${chat.account_id}::id::${chat.id}`;
+      const dedupeKey = digits
+        ? `${chat.account_id}::${digits}`
+        : (chat.jid ? `${chat.account_id}::jid::${chat.jid}` : `${chat.account_id}::id::${chat.id}`);
 
       const existing = seen.get(dedupeKey);
       if (!existing) {
@@ -3026,6 +3038,13 @@ class LocalCRMStore {
 
     const cleanLast8 = (chat.phone || '').replace(/\D/g, '').slice(-8);
     let idx = data.whatsapp_chats.findIndex(c => c.id === chat.id && c.tenant_id === tenantId);
+    if (idx === -1 && chat.jid) {
+      idx = data.whatsapp_chats.findIndex(c =>
+        c.tenant_id === tenantId &&
+        (c.account_id || 'default') === chat.account_id &&
+        c.jid === chat.jid
+      );
+    }
     if (idx === -1 && cleanLast8) {
       idx = data.whatsapp_chats.findIndex(c =>
         c.tenant_id === tenantId &&

@@ -185,7 +185,7 @@
           </div>
 
           <div class="col-lg-5 mb-4">
-            <div class="card shadow-sm border-0 mb-4">
+            <div class="card shadow-sm border-0 mb-4 d-none" id="sb-cloud-card">
               <div class="card-body p-4">
                 <h5 class="fw-bold mb-1 text-dark"><i class="ti ti-database text-primary me-2" aria-hidden="true"></i> Conexão Supabase Cloud</h5>
                 <p class="text-muted fs-2 mb-3">Insira suas chaves do Supabase para sincronizar em nuvem.</p>
@@ -333,7 +333,11 @@
         setTimeout(() => location.reload(), 650);
       });
 
-      // Populate saved Supabase keys
+      // Populate saved Supabase keys (only visible to Super Admin)
+      const sbCloudCard = document.getElementById('sb-cloud-card');
+      if (sbCloudCard && window.crmStore && window.crmStore.isSuperAdmin && window.crmStore.isSuperAdmin()) {
+        sbCloudCard.classList.remove('d-none');
+      }
       const savedSbUrl = localStorage.getItem('SUPABASE_URL') || '';
       const savedSbKey = localStorage.getItem('SUPABASE_ANON_KEY') || '';
       if (savedSbUrl) document.getElementById('sb-url-input').value = savedSbUrl;
@@ -459,6 +463,9 @@
 
       renderWlTeamMembers();
       window.addEventListener('profile-synced', renderWlTeamMembers);
+      if (window.crmStore && typeof window.crmStore.fetchRemoteProfiles === 'function') {
+        window.crmStore.fetchRemoteProfiles().then(() => renderWlTeamMembers()).catch(() => {});
+      }
     });
   </script>
 </body>
