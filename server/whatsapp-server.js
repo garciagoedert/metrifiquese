@@ -29,11 +29,19 @@ const ALLOWED_ORIGINS = (process.env.WHATSAPP_ALLOWED_ORIGINS || '*')
 const AUTO_START_DEFAULT = process.env.AUTO_START_DEFAULT !== 'false';
 
 const MAX_CHATS_PER_INSTANCE = 250;
+const MAX_GROUP_CHATS_PER_INSTANCE = 150;
 const MAX_MESSAGES_PER_CHAT = 60;
 const AVATAR_TTL_FOUND_MS = 6 * 60 * 60 * 1000;
 const AVATAR_TTL_EMPTY_MS = 2 * 60 * 60 * 1000;
 const AVATAR_MAX_CONCURRENCY = 4;
 const AVATAR_PREFETCH_LIMIT = 30;
+const GROUP_META_TTL_MS = 6 * 60 * 60 * 1000;
+const GROUPS_ALLOWED_TENANTS = new Set(
+  (process.env.WHATSAPP_GROUPS_TENANTS || 'kihap-intranet')
+    .split(',')
+    .map(s => s.trim())
+    .filter(Boolean)
+);
 
 // Multi-instance registry keyed by sessionKey (`tenantId__accountId` or `accountId` for default tenant)
 const instances = new Map();
@@ -42,6 +50,8 @@ const avatarCache = new Map();
 const avatarInFlight = new Map();
 const avatarQueue = [];
 let avatarActive = 0;
+const groupMetaCache = new Map();
+const groupMetaInFlight = new Map();
 
 function getAvatarCacheKey(instKey, jid) {
   return `${instKey}::${jid}`;
@@ -100,7 +110,7 @@ function runWithAvatarConcurrency(taskFn) {
 }
 
 async function fetchContactAvatar(inst, jid, pnJid = '') {
-  if (!inst || !jid || isIgnoredJid(jid)) return null;
+  if (!inst || !jid || isIgnoredJid(jid, inst.tenantId)) return null;
 
   const cached = getCachedAvatar(inst.key, jid);
   if (cached.hit) return cached.url;
@@ -196,11 +206,123 @@ function getChatsCachePath(sessionKey) {
   return path.join(CHATS_CACHE_DIR, `${sessionKey}.json`);
 }
 
-function isIgnoredJid(jid) {
+function isGroupJid(jid) {
+  return typeof jid === 'string' && jid.endsWith('@g.us');
+}
+
+function isGroupsEnabledForTenant(tenantId = 'default') {
+  return GROUPS_ALLOWED_TENANTS.has('*') || GROUPS_ALLOWED_TENANTS.has(normalizeTenantId(tenantId));
+}
+
+function isIgnoredJid(jid, tenantId = 'default') {
   if (!jid || typeof jid !== 'string') return true;
   if (jid === 'status@broadcast') return true;
-  if (jid.endsWith('@g.us') || jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return true;
+  if (jid.endsWith('@broadcast') || jid.endsWith('@newsletter')) return true;
+  if (jid.endsWith('@g.us')) return !isGroupsEnabledForTenant(tenantId);
   return false;
+}
+
+function getCachedGroupMeta(instKey, groupJid) {
+  if (!instKey || !groupJid) return null;
+  const entry = groupMetaCache.get(`${instKey}::${groupJid}`);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    groupMetaCache.delete(`${instKey}::${groupJid}`);
+    return null;
+  }
+  return entry;
+}
+
+function setCachedGroupMeta(inst, groupJid, meta) {
+  if (!inst || !groupJid || !meta) return null;
+  const record = {
+    subject: String(meta.subject || '').trim(),
+    participantsCount: typeof meta.participantsCount === 'number'
+      ? meta.participantsCount
+      : (Array.isArray(meta.participants) ? meta.participants.length : null),
+    expiresAt: Date.now() + GROUP_META_TTL_MS
+  };
+  groupMetaCache.set(`${inst.key}::${groupJid}`, record);
+  const chat = inst.chatsMap.get(groupJid);
+  if (chat) {
+    applyGroupMetadataToChat(chat, record);
+  }
+  return record;
+}
+
+function clearInstanceGroupMetaCache(instKey) {
+  const prefix = `${instKey}::`;
+  for (const key of groupMetaCache.keys()) {
+    if (key.startsWith(prefix)) {
+      groupMetaCache.delete(key);
+    }
+  }
+}
+
+function applyGroupMetadataToChat(chat, meta) {
+  if (!chat || !meta) return;
+  chat.is_group = true;
+  chat.phone = '';
+  if (meta.subject) {
+    chat.name = meta.subject;
+  } else if (!chat.name) {
+    chat.name = 'Grupo WhatsApp';
+  }
+  if (typeof meta.participantsCount === 'number') {
+    chat.participants_count = meta.participantsCount;
+  }
+}
+
+async function fetchGroupMetadata(inst, groupJid) {
+  if (!inst || !isGroupJid(groupJid) || !isGroupsEnabledForTenant(inst.tenantId)) return null;
+  const cached = getCachedGroupMeta(inst.key, groupJid);
+  if (cached) return cached;
+
+  if (!inst.sock || inst.state.status !== 'connected') return null;
+
+  const flightKey = `${inst.key}::${groupJid}`;
+  if (groupMetaInFlight.has(flightKey)) {
+    return groupMetaInFlight.get(flightKey);
+  }
+
+  const promise = (async () => {
+    try {
+      const meta = await inst.sock.groupMetadata(groupJid);
+      if (meta) {
+        const saved = setCachedGroupMeta(inst, groupJid, meta);
+        scheduleSaveChats(inst);
+        return saved;
+      }
+    } catch (_) {
+      // Sem permissão ou grupo encerrado
+    }
+    return null;
+  })().finally(() => {
+    groupMetaInFlight.delete(flightKey);
+  });
+
+  groupMetaInFlight.set(flightKey, promise);
+  return promise;
+}
+
+async function syncParticipatingGroups(inst) {
+  if (!inst?.sock || inst.state.status !== 'connected' || !isGroupsEnabledForTenant(inst.tenantId)) return;
+  try {
+    const groupsObj = await inst.sock.groupFetchAllParticipating();
+    const groups = Object.values(groupsObj || {});
+    for (const g of groups) {
+      if (!g?.id || !isGroupJid(g.id)) continue;
+      const meta = setCachedGroupMeta(inst, g.id, g);
+      const existing = inst.chatsMap.get(g.id);
+      const tsMs = existing?.last_timestamp || toTimestampMs(g.creation);
+      const bucket = findOrCreateChatBucket(inst, g.id, '', meta?.subject || g.subject || 'Grupo WhatsApp', tsMs);
+      applyGroupMetadataToChat(bucket, meta);
+    }
+    saveCachedChatsNow(inst);
+    console.log(`[Baileys:${inst.key}] Grupos sincronizados: ${groups.length}`);
+  } catch (err) {
+    console.warn(`[Baileys:${inst.key}] Falha ao sincronizar grupos:`, err.message);
+  }
 }
 
 function extractJidDigits(jid) {
@@ -420,12 +542,18 @@ function loadCachedChats(inst) {
     });
 
     raw.forEach(chat => {
-      if (!chat || !chat.jid || isIgnoredJid(chat.jid)) return;
+      if (!chat || !chat.jid || isIgnoredJid(chat.jid, inst.tenantId)) return;
       // Remove duplicata falsa antiga `<lid>@s.whatsapp.net`
       if (chat.jid.endsWith('@s.whatsapp.net') && lidDigitsSet.has(extractJidDigits(chat.jid))) {
         return;
       }
-      healChatWithMappings(inst, chat);
+      if (isGroupJid(chat.jid)) {
+        chat.is_group = true;
+        chat.phone = '';
+      } else {
+        chat.is_group = false;
+        healChatWithMappings(inst, chat);
+      }
       chat.avatar = null;
       if (!Array.isArray(chat.messages)) chat.messages = [];
       chatsMap.set(chat.jid, chat);
@@ -437,12 +565,22 @@ function loadCachedChats(inst) {
 }
 
 function trimInstanceChats(inst) {
-  if (inst.chatsMap.size <= MAX_CHATS_PER_INSTANCE) return;
-  const sorted = Array.from(inst.chatsMap.values())
-    .sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0))
-    .slice(0, MAX_CHATS_PER_INSTANCE);
+  if (inst.chatsMap.size <= MAX_CHATS_PER_INSTANCE + MAX_GROUP_CHATS_PER_INSTANCE) return;
+  const direct = [];
+  const groups = [];
+  for (const chat of inst.chatsMap.values()) {
+    if (isGroupJid(chat.jid)) groups.push(chat);
+    else direct.push(chat);
+  }
+  direct.sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
+  groups.sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
+
+  const kept = [
+    ...direct.slice(0, MAX_CHATS_PER_INSTANCE),
+    ...groups.slice(0, MAX_GROUP_CHATS_PER_INSTANCE)
+  ];
   inst.chatsMap.clear();
-  for (const chat of sorted) {
+  for (const chat of kept) {
     inst.chatsMap.set(chat.jid, chat);
   }
 }
@@ -631,6 +769,43 @@ function ingestContact(inst, contact) {
 }
 
 function findOrCreateChatBucket(inst, jid, resolvedPhone = '', fallbackName = '', tsMs = Date.now()) {
+  if (isGroupJid(jid)) {
+    const digits = extractJidDigits(jid);
+    const meta = getCachedGroupMeta(inst.key, jid);
+    let chat = inst.chatsMap.get(jid);
+    if (!chat) {
+      chat = {
+        id: inst.accountId === 'default' ? `chat-group-${digits}` : `chat-${inst.accountId}-group-${digits}`,
+        account_id: inst.accountId,
+        tenant_id: inst.tenantId,
+        jid,
+        is_group: true,
+        phone: '',
+        name: meta?.subject || fallbackName || 'Grupo WhatsApp',
+        ...(typeof meta?.participantsCount === 'number' ? { participants_count: meta.participantsCount } : {}),
+        avatar: getCachedAvatar(inst.key, jid).url,
+        last_message: '',
+        last_message_time: formatTimePTBR(tsMs),
+        last_timestamp: tsMs,
+        unread_count: 0,
+        messages: []
+      };
+      inst.chatsMap.set(jid, chat);
+    } else {
+      chat.is_group = true;
+      chat.phone = '';
+      if (meta?.subject) {
+        chat.name = meta.subject;
+      } else if (fallbackName && (!chat.name || chat.name === 'Grupo WhatsApp')) {
+        chat.name = fallbackName;
+      }
+      if (typeof meta?.participantsCount === 'number') {
+        chat.participants_count = meta.participantsCount;
+      }
+    }
+    return chat;
+  }
+
   const digits = extractJidDigits(jid);
   const lidJid = jid.endsWith('@lid')
     ? jid
@@ -661,6 +836,7 @@ function findOrCreateChatBucket(inst, jid, resolvedPhone = '', fallbackName = ''
       account_id: inst.accountId,
       tenant_id: inst.tenantId,
       jid,
+      is_group: false,
       lidJid: lidJid || undefined,
       pnJid: pnJid || undefined,
       phone: resolvedPhone ? `+${resolvedPhone}` : '',
@@ -692,18 +868,44 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
   const key = m?.key;
   if (!key || !key.remoteJid) return false;
   const jid = key.remoteJid;
-  if (isIgnoredJid(jid)) return false;
+  if (isIgnoredJid(jid, inst.tenantId)) return false;
 
   const text = extractMessageText(m.message);
   if (!text) return false;
 
   const tsMs = toTimestampMs(m.messageTimestamp);
   const isMe = key.fromMe === true;
-  const resolvedPhone = await resolvePhoneForJid(inst, jid, key.remoteJidAlt || '');
-  const contactName = getContactDisplayName(inst, jid, resolvedPhone);
-  const pushName = contactName || (!isMe && m.pushName ? m.pushName : '') || (resolvedPhone ? `+${resolvedPhone}` : 'Contato WhatsApp');
+  const groupMsg = isGroupJid(jid);
 
-  const chat = findOrCreateChatBucket(inst, jid, resolvedPhone, pushName, tsMs);
+  let chat = null;
+  let senderName = 'Atendente';
+  let resolvedPhone = '';
+
+  if (groupMsg) {
+    const meta = getCachedGroupMeta(inst.key, jid);
+    chat = findOrCreateChatBucket(inst, jid, '', meta?.subject || '', tsMs);
+    if (!meta) {
+      fetchGroupMetadata(inst, jid).catch(() => {});
+    }
+
+    if (!isMe) {
+      const participantJid = key.participant || '';
+      const participantAlt = key.participantAlt || '';
+      const contactName = getContactDisplayName(inst, participantJid) || getContactDisplayName(inst, participantAlt);
+      let participantPhone = '';
+      if (!m.pushName && !contactName && participantJid) {
+        participantPhone = await resolvePhoneForJid(inst, participantJid, participantAlt);
+      }
+      senderName = m.pushName || contactName || (participantPhone ? `+${participantPhone}` : '') || 'Participante';
+    }
+  } else {
+    resolvedPhone = await resolvePhoneForJid(inst, jid, key.remoteJidAlt || '');
+    const contactName = getContactDisplayName(inst, jid, resolvedPhone);
+    const pushName = contactName || (!isMe && m.pushName ? m.pushName : '') || (resolvedPhone ? `+${resolvedPhone}` : 'Contato WhatsApp');
+    chat = findOrCreateChatBucket(inst, jid, resolvedPhone, pushName, tsMs);
+    senderName = isMe ? 'Atendente' : chat.name;
+  }
+
   const msgId = key.id || `msg-${tsMs}-${Math.random().toString(36).slice(2, 6)}`;
 
   if (!Array.isArray(chat.messages)) chat.messages = [];
@@ -718,7 +920,8 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
     time: formatTimePTBR(tsMs),
     timestamp: tsMs,
     status: isMe ? 'delivered' : 'read',
-    sender_name: isMe ? 'Atendente' : chat.name
+    sender_name: senderName,
+    ...(groupMsg && key.participant ? { sender_jid: key.participant } : {})
   });
 
   chat.messages.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
@@ -749,10 +952,12 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
 
   if (!fromHistory) {
     queueAvatarPrefetch(inst, chat);
-    forwardWebhookEvent(inst, {
-      ...m,
-      resolvedPhone: resolvedPhone || undefined
-    });
+    if (!groupMsg) {
+      forwardWebhookEvent(inst, {
+        ...m,
+        resolvedPhone: resolvedPhone || undefined
+      });
+    }
   }
 
   return true;
@@ -830,17 +1035,53 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
       if (!Array.isArray(chats)) return;
       let touched = false;
       for (const ch of chats) {
-        if (!ch?.id || isIgnoredJid(ch.id)) continue;
-        const resolvedPhone = await resolvePhoneForJid(inst, ch.id);
+        if (!ch?.id || isIgnoredJid(ch.id, inst.tenantId)) continue;
         const tsMs = toTimestampMs(ch.conversationTimestamp);
-        const name = ch.name || getContactDisplayName(inst, ch.id, resolvedPhone);
-        const bucket = findOrCreateChatBucket(inst, ch.id, resolvedPhone, name, tsMs);
-        if (typeof ch.unreadCount === 'number' && ch.unreadCount > (bucket.unread_count || 0)) {
-          bucket.unread_count = ch.unreadCount;
+        if (isGroupJid(ch.id)) {
+          const meta = getCachedGroupMeta(inst.key, ch.id);
+          const bucket = findOrCreateChatBucket(inst, ch.id, '', meta?.subject || ch.name || 'Grupo WhatsApp', tsMs);
+          if (!meta) fetchGroupMetadata(inst, ch.id).catch(() => {});
+          if (typeof ch.unreadCount === 'number' && ch.unreadCount > (bucket.unread_count || 0)) {
+            bucket.unread_count = ch.unreadCount;
+          }
+        } else {
+          const resolvedPhone = await resolvePhoneForJid(inst, ch.id);
+          const name = ch.name || getContactDisplayName(inst, ch.id, resolvedPhone);
+          const bucket = findOrCreateChatBucket(inst, ch.id, resolvedPhone, name, tsMs);
+          if (typeof ch.unreadCount === 'number' && ch.unreadCount > (bucket.unread_count || 0)) {
+            bucket.unread_count = ch.unreadCount;
+          }
         }
         touched = true;
       }
       if (touched) scheduleSaveChats(inst);
+    });
+
+    sock.ev.on('groups.upsert', (groups) => {
+      if (!isGroupsEnabledForTenant(inst.tenantId) || !Array.isArray(groups)) return;
+      groups.forEach(g => {
+        if (!g?.id || !isGroupJid(g.id)) return;
+        const meta = setCachedGroupMeta(inst, g.id, g);
+        const bucket = findOrCreateChatBucket(inst, g.id, '', meta?.subject || g.subject || 'Grupo WhatsApp', toTimestampMs(g.creation));
+        applyGroupMetadataToChat(bucket, meta);
+      });
+      scheduleSaveChats(inst);
+    });
+
+    sock.ev.on('groups.update', (updates) => {
+      if (!isGroupsEnabledForTenant(inst.tenantId) || !Array.isArray(updates)) return;
+      updates.forEach(u => {
+        if (!u?.id || !isGroupJid(u.id)) return;
+        const existingMeta = getCachedGroupMeta(inst.key, u.id);
+        const merged = {
+          subject: u.subject || existingMeta?.subject || '',
+          participantsCount: typeof u.size === 'number' ? u.size : existingMeta?.participantsCount ?? null
+        };
+        const saved = setCachedGroupMeta(inst, u.id, merged);
+        const chat = inst.chatsMap.get(u.id);
+        if (chat && saved) applyGroupMetadataToChat(chat, saved);
+      });
+      scheduleSaveChats(inst);
     });
 
     sock.ev.on('messaging-history.set', async ({ chats, contacts, messages }) => {
@@ -852,13 +1093,22 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
 
       if (Array.isArray(chats)) {
         for (const ch of chats) {
-          if (!ch?.id || isIgnoredJid(ch.id)) continue;
-          const resolvedPhone = await resolvePhoneForJid(inst, ch.id);
+          if (!ch?.id || isIgnoredJid(ch.id, inst.tenantId)) continue;
           const tsMs = toTimestampMs(ch.conversationTimestamp);
-          const name = ch.name || getContactDisplayName(inst, ch.id, resolvedPhone);
-          const bucket = findOrCreateChatBucket(inst, ch.id, resolvedPhone, name, tsMs);
-          if (typeof ch.unreadCount === 'number') {
-            bucket.unread_count = Math.max(bucket.unread_count || 0, ch.unreadCount);
+          if (isGroupJid(ch.id)) {
+            const meta = getCachedGroupMeta(inst.key, ch.id);
+            const bucket = findOrCreateChatBucket(inst, ch.id, '', meta?.subject || ch.name || 'Grupo WhatsApp', tsMs);
+            if (!meta) fetchGroupMetadata(inst, ch.id).catch(() => {});
+            if (typeof ch.unreadCount === 'number') {
+              bucket.unread_count = Math.max(bucket.unread_count || 0, ch.unreadCount);
+            }
+          } else {
+            const resolvedPhone = await resolvePhoneForJid(inst, ch.id);
+            const name = ch.name || getContactDisplayName(inst, ch.id, resolvedPhone);
+            const bucket = findOrCreateChatBucket(inst, ch.id, resolvedPhone, name, tsMs);
+            if (typeof ch.unreadCount === 'number') {
+              bucket.unread_count = Math.max(bucket.unread_count || 0, ch.unreadCount);
+            }
           }
         }
       }
@@ -930,6 +1180,7 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
         };
         inst.state.updatedAt = new Date().toISOString();
         console.log(`[Baileys:${inst.key}] CONECTADO! Telefone: +${phone} (${name})`);
+        syncParticipatingGroups(inst).catch(() => {});
       }
 
       if (connection === 'close') {
@@ -1003,8 +1254,11 @@ async function resolveTargetSendJid(inst, rawNumber = '', rawJid = '') {
   const cleanDigits = (rawNumber || '').replace(/\D/g, '');
   const trimmedJid = String(rawJid || '').trim();
 
-  // 1. Se o frontend informou o JID exato (ex: contato @lid), resolve o número real se conhecido ou usa o próprio @lid
+  // 1. Se o frontend informou o JID exato (grupo @g.us ou contato @lid / @s.whatsapp.net)
   if (trimmedJid) {
+    if (isGroupJid(trimmedJid)) {
+      return isGroupsEnabledForTenant(inst.tenantId) ? trimmedJid : null;
+    }
     if (trimmedJid.endsWith('@lid')) {
       const chat = inst.chatsMap.get(trimmedJid);
       if (chat?.pnJid) return chat.pnJid;
@@ -1203,6 +1457,7 @@ const server = http.createServer(async (req, res) => {
       inst.pnToLidMap.clear();
       inst.contactsMap.clear();
       clearInstanceAvatarCache(inst.key);
+      clearInstanceGroupMetaCache(inst.key);
       inst.state = createInitialState(inst.accountId, inst.label, inst.tenantId);
 
       if (shouldRemove && inst.accountId !== 'default') {
@@ -1246,15 +1501,21 @@ const server = http.createServer(async (req, res) => {
     entries.sort((a, b) => (b.chat.last_timestamp || 0) - (a.chat.last_timestamp || 0));
 
     let prefetched = 0;
+    let metaPrefetched = 0;
     const payload = entries.map(({ inst, chat }) => {
       const cached = getCachedAvatar(inst.key, chat.jid);
       if (!cached.hit && prefetched < AVATAR_PREFETCH_LIMIT) {
         queueAvatarPrefetch(inst, chat);
         prefetched++;
       }
+      if (isGroupJid(chat.jid) && (!chat.name || chat.name === 'Grupo WhatsApp') && !getCachedGroupMeta(inst.key, chat.jid) && metaPrefetched < 10) {
+        fetchGroupMetadata(inst, chat.jid).catch(() => {});
+        metaPrefetched++;
+      }
       const { last_incoming_key: _ignoredKey, last_incoming_timestamp: _ignoredTs, ...cleanChat } = chat;
       return {
         ...cleanChat,
+        is_group: Boolean(chat.is_group || isGroupJid(chat.jid)),
         avatar: cached.url
       };
     });
