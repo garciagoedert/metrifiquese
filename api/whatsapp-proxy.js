@@ -11,10 +11,12 @@ const ALLOWED_ACTIONS = new Set([
   'disconnect',
   'chats',
   'send',
+  'avatar',
+  'read',
   'health'
 ]);
 
-const ALLOWED_QUERY_PARAMS = ['tenantId', 'accountId', 'label', 'remove'];
+const ALLOWED_QUERY_PARAMS = ['tenantId', 'accountId', 'label', 'remove', 'jid'];
 
 function extractAction(req) {
   const queryAction = req.query?.action;

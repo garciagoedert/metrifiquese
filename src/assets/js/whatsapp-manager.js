@@ -693,10 +693,11 @@ class WhatsAppManager {
       const existingMsgs = Array.isArray(existing.messages) ? existing.messages : [];
       const phoneChanged = rc.phone !== undefined && rc.phone !== existing.phone;
       const jidChanged = Boolean(rc.jid && rc.jid !== existing.jid);
+      const avatarChanged = Boolean(rc.avatar && rc.avatar !== existing.avatar);
       const nameImproved = Boolean(rc.name && rc.name !== existing.name && rc.name !== 'Eu' && (!existing.lead_id || existing.name === 'Eu' || existing.name.startsWith('+')));
       const msgsChanged = remoteMsgs.length !== existingMsgs.length || (rc.last_message && rc.last_message !== existing.last_message);
 
-      if (msgsChanged || phoneChanged || jidChanged || nameImproved) {
+      if (msgsChanged || phoneChanged || jidChanged || avatarChanged || nameImproved) {
         const mergedMessages = [...remoteMsgs];
         const remoteIds = new Set(remoteMsgs.map(m => m.id));
         const now = Date.now();
@@ -714,6 +715,7 @@ class WhatsAppManager {
           jid: rc.jid || existing.jid,
           lidJid: rc.lidJid || existing.lidJid,
           pnJid: rc.pnJid || existing.pnJid,
+          avatar: rc.avatar || existing.avatar,
           phone: rc.phone !== undefined ? rc.phone : existing.phone,
           name: existing.lead_id ? existing.name : (nameImproved ? rc.name : existing.name),
           last_message: rc.last_message || existing.last_message,
@@ -1609,7 +1611,7 @@ class WhatsAppManager {
         <button type="button" class="wa-chat-item ${isSelected ? 'is-selected' : ''}" onclick="${clickHandler}">
           <div class="wa-chat-item-row">
             <div class="position-relative flex-shrink-0">
-              <img src="${avatarSrc}" width="44" height="44" class="rounded-circle object-fit-cover shadow-sm" alt="" onerror="this.src='../assets/images/profile/user-1.jpg'">
+              <img src="${avatarSrc}" width="44" height="44" class="rounded-circle object-fit-cover shadow-sm" alt="" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
               <span class="position-absolute bottom-0 end-0 p-1 ${isVirtual ? 'bg-secondary' : 'bg-success'} border border-white rounded-circle" aria-hidden="true"></span>
             </div>
             <div class="wa-chat-item-body">
@@ -1643,9 +1645,21 @@ class WhatsAppManager {
     if (shell) shell.classList.add('mobile-chat-open');
 
     if (chat.unread_count > 0) {
+      const targetAcc = this.getAccountById(chat.account_id || 'default');
       chat.unread_count = 0;
       window.crmStore.saveWhatsAppChat(chat);
       this.renderAccountTabs();
+      if (chat.jid) {
+        this.fetchApi('/api/whatsapp/read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenantId: this.getActiveTenantId(),
+            accountId: chat.account_id || 'default',
+            jid: chat.jid
+          })
+        }, targetAcc).catch(() => {});
+      }
     }
 
     this.renderChatList();
@@ -1750,7 +1764,7 @@ class WhatsAppManager {
             <i class="ti ti-arrow-left fs-5" aria-hidden="true"></i>
           </button>
           <div class="position-relative flex-shrink-0">
-            <img src="${avatarSrc}" alt="" width="42" height="42" class="rounded-circle object-fit-cover shadow-sm" onerror="this.src='../assets/images/profile/user-1.jpg'">
+            <img src="${avatarSrc}" alt="" width="42" height="42" class="rounded-circle object-fit-cover shadow-sm" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
             <span class="position-absolute bottom-0 end-0 p-1 bg-success border border-white rounded-circle" aria-hidden="true"></span>
           </div>
           <div class="min-w-0">
@@ -1926,7 +1940,7 @@ class WhatsAppManager {
 
         <div class="p-3 overflow-auto" style="max-height: calc(100dvh - 220px);">
           <div class="text-center mb-3">
-            <img src="${avatarSrc}" alt="" width="64" height="64" class="rounded-circle shadow-sm mb-2 object-fit-cover" onerror="this.src='../assets/images/profile/user-1.jpg'">
+            <img src="${avatarSrc}" alt="" width="64" height="64" class="rounded-circle shadow-sm mb-2 object-fit-cover" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
             <h6 class="mb-0 fw-bold fs-4">${esc(lead.name)}</h6>
             <p class="text-muted small mb-2">${esc(lead.company || 'Empresa não informada')}</p>
             <div class="d-flex justify-content-center align-items-center gap-1 flex-wrap">

@@ -30,10 +30,130 @@ const AUTO_START_DEFAULT = process.env.AUTO_START_DEFAULT !== 'false';
 
 const MAX_CHATS_PER_INSTANCE = 250;
 const MAX_MESSAGES_PER_CHAT = 60;
+const AVATAR_TTL_FOUND_MS = 6 * 60 * 60 * 1000;
+const AVATAR_TTL_EMPTY_MS = 2 * 60 * 60 * 1000;
+const AVATAR_MAX_CONCURRENCY = 4;
+const AVATAR_PREFETCH_LIMIT = 30;
 
 // Multi-instance registry keyed by sessionKey (`tenantId__accountId` or `accountId` for default tenant)
 const instances = new Map();
 const chatSaveTimers = new Map();
+const avatarCache = new Map();
+const avatarInFlight = new Map();
+const avatarQueue = [];
+let avatarActive = 0;
+
+function getAvatarCacheKey(instKey, jid) {
+  return `${instKey}::${jid}`;
+}
+
+function getCachedAvatar(instKey, jid) {
+  if (!instKey || !jid) return { hit: false, url: null };
+  const entry = avatarCache.get(getAvatarCacheKey(instKey, jid));
+  if (!entry) return { hit: false, url: null };
+  if (Date.now() > entry.expiresAt) {
+    avatarCache.delete(getAvatarCacheKey(instKey, jid));
+    return { hit: false, url: null };
+  }
+  return { hit: true, url: entry.url || null };
+}
+
+function setCachedAvatar(instKey, jid, url) {
+  if (!instKey || !jid) return;
+  const ttl = url ? AVATAR_TTL_FOUND_MS : AVATAR_TTL_EMPTY_MS;
+  avatarCache.set(getAvatarCacheKey(instKey, jid), {
+    url: url || null,
+    expiresAt: Date.now() + ttl
+  });
+}
+
+function clearInstanceAvatarCache(instKey) {
+  const prefix = `${instKey}::`;
+  for (const key of avatarCache.keys()) {
+    if (key.startsWith(prefix)) {
+      avatarCache.delete(key);
+    }
+  }
+}
+
+function runWithAvatarConcurrency(taskFn) {
+  return new Promise((resolve, reject) => {
+    const execute = async () => {
+      avatarActive++;
+      try {
+        resolve(await taskFn());
+      } catch (err) {
+        reject(err);
+      } finally {
+        avatarActive--;
+        const next = avatarQueue.shift();
+        if (next) next();
+      }
+    };
+
+    if (avatarActive < AVATAR_MAX_CONCURRENCY) {
+      execute();
+    } else {
+      avatarQueue.push(execute);
+    }
+  });
+}
+
+async function fetchContactAvatar(inst, jid, pnJid = '') {
+  if (!inst || !jid || isIgnoredJid(jid)) return null;
+
+  const cached = getCachedAvatar(inst.key, jid);
+  if (cached.hit) return cached.url;
+
+  if (!inst.sock || inst.state.status !== 'connected') {
+    return null;
+  }
+
+  const cacheKey = getAvatarCacheKey(inst.key, jid);
+  if (avatarInFlight.has(cacheKey)) {
+    return avatarInFlight.get(cacheKey);
+  }
+
+  const promise = runWithAvatarConcurrency(async () => {
+    if (!inst.sock || inst.state.status !== 'connected') return null;
+
+    const candidates = Array.from(new Set([pnJid, jid].filter(Boolean)));
+    let resolvedUrl = null;
+
+    for (const candidate of candidates) {
+      for (const size of ['image', 'preview']) {
+        try {
+          const url = await inst.sock.profilePictureUrl(candidate, size);
+          if (url && typeof url === 'string' && url.startsWith('http')) {
+            resolvedUrl = url;
+            break;
+          }
+        } catch (_) {
+          // 401/404/item-not-found: contato sem foto ou com foto privada
+        }
+      }
+      if (resolvedUrl) break;
+    }
+
+    setCachedAvatar(inst.key, jid, resolvedUrl);
+    const chat = inst.chatsMap.get(jid);
+    if (chat) {
+      chat.avatar = resolvedUrl || null;
+    }
+    return resolvedUrl;
+  }).finally(() => {
+    avatarInFlight.delete(cacheKey);
+  });
+
+  avatarInFlight.set(cacheKey, promise);
+  return promise;
+}
+
+function queueAvatarPrefetch(inst, chat) {
+  if (!inst || !chat || !chat.jid || !inst.sock || inst.state.status !== 'connected') return;
+  if (getCachedAvatar(inst.key, chat.jid).hit) return;
+  fetchContactAvatar(inst, chat.jid, chat.pnJid || '').catch(() => {});
+}
 
 function sanitizeSegment(raw, fallback = 'default') {
   const cleaned = String(raw || fallback).replace(/[^a-zA-Z0-9_-]/g, '');
@@ -306,6 +426,7 @@ function loadCachedChats(inst) {
         return;
       }
       healChatWithMappings(inst, chat);
+      chat.avatar = null;
       if (!Array.isArray(chat.messages)) chat.messages = [];
       chatsMap.set(chat.jid, chat);
     });
@@ -544,7 +665,7 @@ function findOrCreateChatBucket(inst, jid, resolvedPhone = '', fallbackName = ''
       pnJid: pnJid || undefined,
       phone: resolvedPhone ? `+${resolvedPhone}` : '',
       name: fallbackName || (resolvedPhone ? `+${resolvedPhone}` : 'Contato WhatsApp'),
-      avatar: '../assets/images/profile/user-1.jpg',
+      avatar: getCachedAvatar(inst.key, jid).url,
       last_message: '',
       last_message_time: formatTimePTBR(tsMs),
       last_timestamp: tsMs,
@@ -616,7 +737,18 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
     chat.unread_count = (chat.unread_count || 0) + 1;
   }
 
+  if (!isMe && key.id && tsMs >= (chat.last_incoming_timestamp || 0)) {
+    chat.last_incoming_timestamp = tsMs;
+    chat.last_incoming_key = {
+      remoteJid: key.remoteJid,
+      id: key.id,
+      fromMe: false,
+      ...(key.participant ? { participant: key.participant } : {})
+    };
+  }
+
   if (!fromHistory) {
+    queueAvatarPrefetch(inst, chat);
     forwardWebhookEvent(inst, {
       ...m,
       resolvedPhone: resolvedPhone || undefined
@@ -1070,6 +1202,7 @@ const server = http.createServer(async (req, res) => {
       inst.lidToPnMap.clear();
       inst.pnToLidMap.clear();
       inst.contactsMap.clear();
+      clearInstanceAvatarCache(inst.key);
       inst.state = createInitialState(inst.accountId, inst.label, inst.tenantId);
 
       if (shouldRemove && inst.accountId !== 'default') {
@@ -1091,24 +1224,125 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/whatsapp/chats' || pathname === '/chats') {
     const tenantId = normalizeTenantId(queryTenantId);
     const filterId = queryAccountId;
-    let allChats = [];
+    const entries = [];
 
     if (filterId && filterId !== 'all') {
       const inst = instances.get(makeSessionKey(tenantId, filterId));
-      allChats = inst ? Array.from(inst.chatsMap.values()) : [];
+      if (inst) {
+        for (const chat of inst.chatsMap.values()) {
+          entries.push({ inst, chat });
+        }
+      }
     } else {
       for (const inst of instances.values()) {
         if (inst.tenantId === tenantId) {
-          allChats.push(...inst.chatsMap.values());
+          for (const chat of inst.chatsMap.values()) {
+            entries.push({ inst, chat });
+          }
         }
       }
     }
 
-    allChats.sort((a, b) => (b.last_timestamp || 0) - (a.last_timestamp || 0));
+    entries.sort((a, b) => (b.chat.last_timestamp || 0) - (a.chat.last_timestamp || 0));
+
+    let prefetched = 0;
+    const payload = entries.map(({ inst, chat }) => {
+      const cached = getCachedAvatar(inst.key, chat.jid);
+      if (!cached.hit && prefetched < AVATAR_PREFETCH_LIMIT) {
+        queueAvatarPrefetch(inst, chat);
+        prefetched++;
+      }
+      const { last_incoming_key: _ignoredKey, last_incoming_timestamp: _ignoredTs, ...cleanChat } = chat;
+      return {
+        ...cleanChat,
+        avatar: cached.url
+      };
+    });
 
     res.setHeader('Content-Type', 'application/json');
     res.statusCode = 200;
-    return res.end(JSON.stringify(allChats));
+    return res.end(JSON.stringify(payload));
+  }
+
+  // ROUTE 4B: On-demand avatar lookup for a specific JID
+  if (pathname === '/api/whatsapp/avatar' || pathname === '/avatar') {
+    const tenantId = normalizeTenantId(queryTenantId);
+    const targetId = sanitizeSegment(queryAccountId || 'default', 'default');
+    const jid = String(url.searchParams.get('jid') || '').trim();
+
+    if (!jid) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ error: 'jid e obrigatorio.' }));
+    }
+
+    const inst = instances.get(makeSessionKey(tenantId, targetId));
+    if (!inst) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 200;
+      return res.end(JSON.stringify({ jid, avatar: null }));
+    }
+
+    const chat = inst.chatsMap.get(jid);
+    const avatar = await fetchContactAvatar(inst, jid, chat?.pnJid || '');
+    res.setHeader('Content-Type', 'application/json');
+    res.statusCode = 200;
+    return res.end(JSON.stringify({ jid, avatar: avatar || null }));
+  }
+
+  // ROUTE 4C: Mark chat as read on server & connected phone
+  if (pathname === '/api/whatsapp/read' || pathname === '/read') {
+    if (req.method !== 'POST') {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 405;
+      return res.end(JSON.stringify({ error: 'Use POST' }));
+    }
+
+    const body = await readJsonBody(req);
+    const tenantId = normalizeTenantId(body.tenantId || queryTenantId);
+    const targetId = sanitizeSegment(body.accountId || queryAccountId || 'default', 'default');
+    const jid = String(body.jid || url.searchParams.get('jid') || '').trim();
+
+    if (!jid) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ error: 'jid e obrigatorio.' }));
+    }
+
+    const inst = instances.get(makeSessionKey(tenantId, targetId));
+    let chat = null;
+    if (inst) {
+      chat = inst.chatsMap.get(jid);
+      if (!chat) {
+        for (const candidate of inst.chatsMap.values()) {
+          if (candidate.pnJid === jid || candidate.lidJid === jid) {
+            chat = candidate;
+            break;
+          }
+        }
+      }
+      if (chat && chat.unread_count > 0) {
+        chat.unread_count = 0;
+        scheduleSaveChats(inst);
+      }
+    }
+
+    let markedOnPhone = false;
+    if (inst?.sock && inst.state.status === 'connected' && chat?.last_incoming_key) {
+      try {
+        await inst.sock.readMessages([chat.last_incoming_key]);
+        markedOnPhone = true;
+      } catch (_) {}
+    }
+
+    res.setHeader('Content-Type', 'application/json');
+    res.statusCode = 200;
+    return res.end(JSON.stringify({
+      success: true,
+      jid,
+      unread_count: 0,
+      markedOnPhone
+    }));
   }
 
   // ROUTE 5: Send real WhatsApp message using target (tenantId, accountId)
