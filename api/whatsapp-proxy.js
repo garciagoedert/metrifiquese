@@ -13,10 +13,12 @@ const ALLOWED_ACTIONS = new Set([
   'send',
   'avatar',
   'read',
+  'group',
+  'media',
   'health'
 ]);
 
-const ALLOWED_QUERY_PARAMS = ['tenantId', 'accountId', 'label', 'remove', 'jid'];
+const ALLOWED_QUERY_PARAMS = ['tenantId', 'accountId', 'label', 'remove', 'jid', 'messageId', 'download'];
 
 function extractAction(req) {
   const queryAction = req.query?.action;
@@ -114,11 +116,17 @@ async function handleWhatsAppProxy(req, res) {
     }
 
     const upstreamRes = await fetch(upstreamUrl.toString(), fetchOptions);
-    const text = await upstreamRes.text();
+    const contentType = upstreamRes.headers.get('content-type') || 'application/json';
+    const contentDisposition = upstreamRes.headers.get('content-disposition');
+    const cacheControl = upstreamRes.headers.get('cache-control');
+    const buffer = Buffer.from(await upstreamRes.arrayBuffer());
 
-    res.setHeader('Content-Type', upstreamRes.headers.get('content-type') || 'application/json');
+    res.setHeader('Content-Type', contentType);
+    if (contentDisposition) res.setHeader('Content-Disposition', contentDisposition);
+    if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+    res.setHeader('Content-Length', String(buffer.length));
     res.statusCode = upstreamRes.status;
-    return res.end(text);
+    return res.end(buffer);
   } catch (err) {
     console.error('[WhatsApp Proxy Error]', err);
     res.setHeader('Content-Type', 'application/json');

@@ -9,7 +9,7 @@ const http = require('http');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const QRCode = require('qrcode');
 
@@ -20,6 +20,7 @@ const DATA_DIR = process.env.WHATSAPP_DATA_DIR
 const DEFAULT_AUTH_DIR = path.join(DATA_DIR, '.whatsapp_auth');
 const SESSIONS_ROOT = path.join(DATA_DIR, '.whatsapp_auth_sessions');
 const CHATS_CACHE_DIR = path.join(DATA_DIR, '.whatsapp_chats');
+const MEDIA_CACHE_DIR = path.join(DATA_DIR, '.whatsapp_media');
 const API_KEY = (process.env.WHATSAPP_API_KEY || '').trim();
 const WEBHOOK_URL = (process.env.WEBHOOK_URL || '').trim();
 const ALLOWED_ORIGINS = (process.env.WHATSAPP_ALLOWED_ORIGINS || '*')
@@ -36,6 +37,10 @@ const AVATAR_TTL_EMPTY_MS = 2 * 60 * 60 * 1000;
 const AVATAR_MAX_CONCURRENCY = 4;
 const AVATAR_PREFETCH_LIMIT = 30;
 const GROUP_META_TTL_MS = 6 * 60 * 60 * 1000;
+const GROUP_DETAIL_TTL_MS = 5 * 60 * 1000;
+const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
+const MEDIA_RETENTION_MS = 10 * 24 * 60 * 60 * 1000;
+const MAX_MEDIA_REFS_IN_MEM = 400;
 const GROUPS_ALLOWED_TENANTS = new Set(
   (process.env.WHATSAPP_GROUPS_TENANTS || 'kihap-intranet')
     .split(',')
@@ -52,6 +57,8 @@ const avatarQueue = [];
 let avatarActive = 0;
 const groupMetaCache = new Map();
 const groupMetaInFlight = new Map();
+const groupDetailCache = new Map();
+const groupDetailInFlight = new Map();
 
 function getAvatarCacheKey(instKey, jid) {
   return `${instKey}::${jid}`;
@@ -257,6 +264,86 @@ function clearInstanceGroupMetaCache(instKey) {
       groupMetaCache.delete(key);
     }
   }
+  for (const key of groupDetailCache.keys()) {
+    if (key.startsWith(prefix)) {
+      groupDetailCache.delete(key);
+    }
+  }
+}
+
+async function fetchGroupDetailWithParticipants(inst, groupJid) {
+  if (!inst || !isGroupJid(groupJid) || !isGroupsEnabledForTenant(inst.tenantId)) return null;
+
+  const cacheKey = `${inst.key}::${groupJid}`;
+  const cached = groupDetailCache.get(cacheKey);
+  if (cached && Date.now() <= cached.expiresAt) {
+    return cached.data;
+  }
+  groupDetailCache.delete(cacheKey);
+
+  if (!inst.sock || inst.state.status !== 'connected') return null;
+
+  if (groupDetailInFlight.has(cacheKey)) {
+    return groupDetailInFlight.get(cacheKey);
+  }
+
+  const promise = (async () => {
+    const meta = await inst.sock.groupMetadata(groupJid);
+    if (!meta) return null;
+
+    setCachedGroupMeta(inst, groupJid, meta);
+    const rawParticipants = Array.isArray(meta.participants) ? meta.participants : [];
+    const participants = [];
+
+    for (const p of rawParticipants) {
+      const pJid = p?.id || '';
+      if (!pJid) continue;
+
+      const pnHint = p.phoneNumber || (pJid.endsWith('@s.whatsapp.net') ? pJid : '');
+      const resolvedDigits = pnHint
+        ? extractJidDigits(pnHint)
+        : await resolvePhoneForJid(inst, pJid, p.lid || '');
+      const formattedPhone = resolvedDigits ? `+${resolvedDigits}` : null;
+
+      let resolvedName = getContactDisplayName(inst, pJid, resolvedDigits)
+        || (p.notify ? String(p.notify).trim() : '')
+        || (p.name ? String(p.name).trim() : '');
+      if (!resolvedName && resolvedDigits) {
+        const directChat = inst.chatsMap.get(`${resolvedDigits}@s.whatsapp.net`)
+          || (p.lid ? inst.chatsMap.get(p.lid) : null);
+        if (directChat?.name && !directChat.name.startsWith('+') && directChat.name !== 'Eu') {
+          resolvedName = directChat.name;
+        }
+      }
+
+      participants.push({
+        jid: pJid,
+        phone: formattedPhone,
+        name: resolvedName || formattedPhone || extractJidDigits(pJid) || 'Participante',
+        admin: p.admin || null
+      });
+    }
+
+    const detail = {
+      jid: groupJid,
+      subject: String(meta.subject || '').trim(),
+      description: String(meta.desc || ''),
+      participantsCount: participants.length,
+      participants
+    };
+
+    groupDetailCache.set(cacheKey, {
+      data: detail,
+      expiresAt: Date.now() + GROUP_DETAIL_TTL_MS
+    });
+    scheduleSaveChats(inst);
+    return detail;
+  })().finally(() => {
+    groupDetailInFlight.delete(cacheKey);
+  });
+
+  groupDetailInFlight.set(cacheKey, promise);
+  return promise;
 }
 
 function applyGroupMetadataToChat(chat, meta) {
@@ -391,6 +478,245 @@ function extractMessageText(rawMessage) {
   if (msg.reactionMessage?.text) return `Reagiu com ${msg.reactionMessage.text}`;
   if (msg.pollCreationMessage?.name) return `[Enquete: ${msg.pollCreationMessage.name}]`;
   return '';
+}
+
+function defaultFileNameForMedia(mediaType, mimetype = '') {
+  const mime = String(mimetype || '').toLowerCase();
+  let ext = 'bin';
+  if (mime.includes('jpeg') || mime.includes('jpg')) ext = 'jpg';
+  else if (mime.includes('png')) ext = 'png';
+  else if (mime.includes('webp')) ext = 'webp';
+  else if (mime.includes('ogg')) ext = 'ogg';
+  else if (mime.includes('mpeg') || mime.includes('mp3')) ext = 'mp3';
+  else if (mime.includes('mp4')) ext = 'mp4';
+  else if (mime.includes('pdf')) ext = 'pdf';
+  return `${mediaType || 'media'}.${ext}`;
+}
+
+function extractMediaInfo(rawMessage) {
+  const msg = unwrapMessageContent(rawMessage);
+  if (!msg || typeof msg !== 'object') return null;
+
+  if (msg.imageMessage) {
+    const mimetype = msg.imageMessage.mimetype || 'image/jpeg';
+    return {
+      hasMedia: true,
+      mediaType: 'image',
+      mimetype,
+      fileName: defaultFileNameForMedia('image', mimetype),
+      caption: msg.imageMessage.caption || '',
+      fileLength: Number(msg.imageMessage.fileLength || 0)
+    };
+  }
+  if (msg.audioMessage) {
+    const mimetype = msg.audioMessage.mimetype || 'audio/ogg; codecs=opus';
+    return {
+      hasMedia: true,
+      mediaType: 'audio',
+      mimetype,
+      fileName: defaultFileNameForMedia('audio', mimetype),
+      caption: '',
+      fileLength: Number(msg.audioMessage.fileLength || 0)
+    };
+  }
+  if (msg.videoMessage || msg.ptvMessage) {
+    const v = msg.videoMessage || msg.ptvMessage;
+    const mimetype = v.mimetype || 'video/mp4';
+    return {
+      hasMedia: true,
+      mediaType: 'video',
+      mimetype,
+      fileName: defaultFileNameForMedia('video', mimetype),
+      caption: v.caption || '',
+      fileLength: Number(v.fileLength || 0)
+    };
+  }
+  if (msg.documentMessage) {
+    const doc = msg.documentMessage;
+    const mimetype = doc.mimetype || 'application/octet-stream';
+    return {
+      hasMedia: true,
+      mediaType: 'document',
+      mimetype,
+      fileName: doc.fileName || doc.title || defaultFileNameForMedia('document', mimetype),
+      caption: doc.caption || '',
+      fileLength: Number(doc.fileLength || 0)
+    };
+  }
+  if (msg.stickerMessage) {
+    const mimetype = msg.stickerMessage.mimetype || 'image/webp';
+    return {
+      hasMedia: true,
+      mediaType: 'sticker',
+      mimetype,
+      fileName: defaultFileNameForMedia('sticker', mimetype),
+      caption: '',
+      fileLength: Number(msg.stickerMessage.fileLength || 0)
+    };
+  }
+  return null;
+}
+
+function sanitizeMediaFileKey(msgId) {
+  return String(msgId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+}
+
+function reviveBuffers(value) {
+  if (!value || typeof value !== 'object') return value;
+  if (value.type === 'Buffer' && Array.isArray(value.data)) {
+    return Buffer.from(value.data);
+  }
+  if (Array.isArray(value)) {
+    return value.map(reviveBuffers);
+  }
+  const out = {};
+  for (const [k, v] of Object.entries(value)) {
+    out[k] = reviveBuffers(v);
+  }
+  return out;
+}
+
+function getInstanceMediaDir(instKey) {
+  return path.join(MEDIA_CACHE_DIR, instKey);
+}
+
+function storeMediaEnvelope(inst, jid, msgId, rawMsg, mediaInfo) {
+  if (!inst || !jid || !msgId || !rawMsg?.message || !mediaInfo) return;
+  if (mediaInfo.fileLength && mediaInfo.fileLength > MAX_MEDIA_BYTES) return;
+
+  const entry = {
+    jid,
+    meta: mediaInfo,
+    msg: {
+      key: rawMsg.key,
+      message: rawMsg.message
+    }
+  };
+
+  if (inst.mediaMessagesMap.size >= MAX_MEDIA_REFS_IN_MEM) {
+    const oldestKey = inst.mediaMessagesMap.keys().next().value;
+    if (oldestKey) inst.mediaMessagesMap.delete(oldestKey);
+  }
+  inst.mediaMessagesMap.set(msgId, entry);
+
+  try {
+    const dir = getInstanceMediaDir(inst.key);
+    if (!fs.existsSync(dir)) {
+      fs.mkdirSync(dir, { recursive: true });
+    }
+    const safeId = sanitizeMediaFileKey(msgId);
+    const metaPath = path.join(dir, `${safeId}.meta.json`);
+    if (!fs.existsSync(metaPath)) {
+      fs.writeFileSync(metaPath, JSON.stringify(entry), 'utf8');
+    }
+  } catch (e) {
+    console.warn(`[Media:${inst.key}] Erro ao salvar envelope de midia:`, e.message);
+  }
+}
+
+async function getMediaBinary(inst, jid, msgId) {
+  if (!inst || !jid || !msgId) return null;
+
+  const dir = getInstanceMediaDir(inst.key);
+  const safeId = sanitizeMediaFileKey(msgId);
+  const binPath = path.join(dir, `${safeId}.bin`);
+  const infoPath = path.join(dir, `${safeId}.info.json`);
+
+  // 1. Verifica cache binário já descriptografado no disco
+  try {
+    if (fs.existsSync(binPath) && fs.existsSync(infoPath)) {
+      const info = JSON.parse(fs.readFileSync(infoPath, 'utf8'));
+      if (info && info.jid === jid) {
+        const buffer = fs.readFileSync(binPath);
+        return {
+          buffer,
+          mimetype: info.mimetype || 'application/octet-stream',
+          fileName: info.fileName || 'arquivo',
+          mediaType: info.mediaType || 'document'
+        };
+      }
+    }
+  } catch (_) {}
+
+  // 2. Recupera envelope WAMessage da memória ou do disco
+  let entry = inst.mediaMessagesMap.get(msgId);
+  if (!entry) {
+    try {
+      const metaPath = path.join(dir, `${safeId}.meta.json`);
+      if (fs.existsSync(metaPath)) {
+        entry = reviveBuffers(JSON.parse(fs.readFileSync(metaPath, 'utf8')));
+        if (entry) {
+          inst.mediaMessagesMap.set(msgId, entry);
+        }
+      }
+    } catch (_) {}
+  }
+
+  if (!entry || entry.jid !== jid || !entry.msg?.message) {
+    return null;
+  }
+
+  if (entry.meta?.fileLength && entry.meta.fileLength > MAX_MEDIA_BYTES) {
+    return { tooLarge: true };
+  }
+
+  try {
+    const buffer = await downloadMediaMessage(
+      entry.msg,
+      'buffer',
+      {},
+      {
+        logger: pino({ level: 'silent' }),
+        reuploadRequest: inst.sock?.updateMediaMessage
+      }
+    );
+
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
+      return null;
+    }
+    if (buffer.length > MAX_MEDIA_BYTES) {
+      return { tooLarge: true };
+    }
+
+    const info = {
+      jid,
+      mimetype: entry.meta?.mimetype || 'application/octet-stream',
+      fileName: entry.meta?.fileName || 'arquivo',
+      mediaType: entry.meta?.mediaType || 'document'
+    };
+
+    try {
+      if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(binPath, buffer);
+      fs.writeFileSync(infoPath, JSON.stringify(info), 'utf8');
+    } catch (_) {}
+
+    return { buffer, ...info };
+  } catch (err) {
+    console.warn(`[Media:${inst.key}] Falha ao descriptografar midia ${msgId}:`, err.message);
+    return null;
+  }
+}
+
+function cleanupOldMediaFiles() {
+  try {
+    if (!fs.existsSync(MEDIA_CACHE_DIR)) return;
+    const cutoff = Date.now() - MEDIA_RETENTION_MS;
+    const dirs = fs.readdirSync(MEDIA_CACHE_DIR, { withFileTypes: true }).filter(d => d.isDirectory());
+    for (const d of dirs) {
+      const subDir = path.join(MEDIA_CACHE_DIR, d.name);
+      const files = fs.readdirSync(subDir);
+      for (const f of files) {
+        const full = path.join(subDir, f);
+        try {
+          const st = fs.statSync(full);
+          if (st.mtimeMs < cutoff) {
+            fs.rmSync(full, { force: true });
+          }
+        } catch (_) {}
+      }
+    }
+  } catch (_) {}
 }
 
 function loadLidMappingsFromAuthDir(inst) {
@@ -656,7 +982,8 @@ function getOrCreateInstance(rawAccountId = 'default', label = '', rawTenantId =
       lidToPnMap: new Map(),
       pnToLidMap: new Map(),
       contactsMap: new Map(),
-      chatsMap: new Map()
+      chatsMap: new Map(),
+      mediaMessagesMap: new Map()
     };
     loadLidMappingsFromAuthDir(inst);
     inst.chatsMap = loadCachedChats(inst);
@@ -870,7 +1197,9 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
   const jid = key.remoteJid;
   if (isIgnoredJid(jid, inst.tenantId)) return false;
 
-  const text = extractMessageText(m.message);
+  const rawText = extractMessageText(m.message);
+  const mediaInfo = extractMediaInfo(m.message);
+  const text = rawText || (mediaInfo ? '[Mídia]' : '');
   if (!text) return false;
 
   const tsMs = toTimestampMs(m.messageTimestamp);
@@ -921,8 +1250,19 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
     timestamp: tsMs,
     status: isMe ? 'delivered' : 'read',
     sender_name: senderName,
-    ...(groupMsg && key.participant ? { sender_jid: key.participant } : {})
+    ...(groupMsg && key.participant ? { sender_jid: key.participant } : {}),
+    ...(mediaInfo ? {
+      hasMedia: true,
+      mediaType: mediaInfo.mediaType,
+      mimetype: mediaInfo.mimetype,
+      fileName: mediaInfo.fileName,
+      caption: mediaInfo.caption
+    } : {})
   });
+
+  if (mediaInfo && (!fromHistory || (Date.now() - tsMs) <= MEDIA_RETENTION_MS)) {
+    storeMediaEnvelope(inst, jid, msgId, m, mediaInfo);
+  }
 
   chat.messages.sort((a, b) => (a.timestamp || 0) - (b.timestamp || 0));
   if (chat.messages.length > MAX_MESSAGES_PER_CHAT) {
@@ -1456,8 +1796,12 @@ const server = http.createServer(async (req, res) => {
       inst.lidToPnMap.clear();
       inst.pnToLidMap.clear();
       inst.contactsMap.clear();
+      inst.mediaMessagesMap.clear();
       clearInstanceAvatarCache(inst.key);
       clearInstanceGroupMetaCache(inst.key);
+      try {
+        fs.rmSync(getInstanceMediaDir(inst.key), { recursive: true, force: true });
+      } catch (_) {}
       inst.state = createInitialState(inst.accountId, inst.label, inst.tenantId);
 
       if (shouldRemove && inst.accountId !== 'default') {
@@ -1606,6 +1950,94 @@ const server = http.createServer(async (req, res) => {
     }));
   }
 
+  // ROUTE 4D: Group details and resolved participants list
+  if (pathname === '/api/whatsapp/group' || pathname === '/group') {
+    const tenantId = normalizeTenantId(queryTenantId);
+    const targetId = sanitizeSegment(queryAccountId || '', '');
+    const jid = String(url.searchParams.get('jid') || '').trim();
+
+    if (!targetId || !jid || !isGroupJid(jid)) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ error: 'accountId e jid (@g.us) sao obrigatorios.' }));
+    }
+
+    if (!isGroupsEnabledForTenant(tenantId)) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 403;
+      return res.end(JSON.stringify({ error: 'Grupos nao habilitados para este tenant.' }));
+    }
+
+    const inst = instances.get(makeSessionKey(tenantId, targetId));
+    if (!inst || !inst.sock || inst.state.status !== 'connected') {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 503;
+      return res.end(JSON.stringify({ error: `WhatsApp (${targetId}) nao esta conectado no momento.` }));
+    }
+
+    try {
+      const detail = await fetchGroupDetailWithParticipants(inst, jid);
+      if (!detail) {
+        res.setHeader('Content-Type', 'application/json');
+        res.statusCode = 404;
+        return res.end(JSON.stringify({ error: 'GROUP_NOT_FOUND' }));
+      }
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 200;
+      return res.end(JSON.stringify(detail));
+    } catch (err) {
+      console.error(`[Group:${inst.key}] Erro ao consultar grupo ${jid}:`, err);
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 500;
+      return res.end(JSON.stringify({ error: err.message }));
+    }
+  }
+
+  // ROUTE 4E: Decrypt / stream WhatsApp media binary
+  if (pathname === '/api/whatsapp/media' || pathname === '/media') {
+    const tenantId = normalizeTenantId(queryTenantId);
+    const targetId = sanitizeSegment(queryAccountId || '', '');
+    const messageId = String(url.searchParams.get('messageId') || '').trim();
+    const jid = String(url.searchParams.get('jid') || '').trim();
+
+    if (!targetId || !messageId || !jid) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 400;
+      return res.end(JSON.stringify({ error: 'accountId, messageId e jid sao obrigatorios.' }));
+    }
+
+    const inst = instances.get(makeSessionKey(tenantId, targetId));
+    if (!inst) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 404;
+      return res.end(JSON.stringify({ error: 'MEDIA_NOT_FOUND' }));
+    }
+
+    const media = await getMediaBinary(inst, jid, messageId);
+    if (!media) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 404;
+      return res.end(JSON.stringify({ error: 'MEDIA_NOT_FOUND' }));
+    }
+    if (media.tooLarge) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 413;
+      return res.end(JSON.stringify({ error: 'MEDIA_TOO_LARGE', maxBytes: MAX_MEDIA_BYTES }));
+    }
+
+    const safeFileName = String(media.fileName || 'arquivo').replace(/[^a-zA-Z0-9._-]/g, '_');
+    res.setHeader('Content-Type', media.mimetype || 'application/octet-stream');
+    res.setHeader('Content-Length', String(media.buffer.length));
+    res.setHeader('Cache-Control', 'private, max-age=86400');
+    if (media.mediaType === 'document' || url.searchParams.get('download') === '1') {
+      res.setHeader('Content-Disposition', `attachment; filename="${safeFileName}"`);
+    } else {
+      res.setHeader('Content-Disposition', `inline; filename="${safeFileName}"`);
+    }
+    res.statusCode = 200;
+    return res.end(media.buffer);
+  }
+
   // ROUTE 5: Send real WhatsApp message using target (tenantId, accountId)
   if (pathname === '/api/whatsapp/send' || pathname === '/send') {
     if (req.method !== 'POST') {
@@ -1722,6 +2154,8 @@ process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));
 
 server.listen(PORT, () => {
   console.log(`[Metrifique-se WhatsApp Multi-Instance Server] Rodando na porta ${PORT} (DATA_DIR=${DATA_DIR})`);
+  cleanupOldMediaFiles();
+  setInterval(cleanupOldMediaFiles, 6 * 60 * 60 * 1000).unref();
 
   const defaultCredsPath = path.join(DEFAULT_AUTH_DIR, 'creds.json');
   if (fs.existsSync(defaultCredsPath) || AUTO_START_DEFAULT) {
