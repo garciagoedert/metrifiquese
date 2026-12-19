@@ -557,6 +557,58 @@ function extractMediaInfo(rawMessage) {
   return null;
 }
 
+function extractAdReferral(rawMessage) {
+  const msg = unwrapMessageContent(rawMessage);
+  if (!msg || typeof msg !== 'object') return null;
+
+  const priorityKeys = [
+    'extendedTextMessage',
+    'imageMessage',
+    'videoMessage',
+    'audioMessage',
+    'documentMessage',
+    'buttonsResponseMessage',
+    'templateButtonReplyMessage',
+    'interactiveResponseMessage'
+  ];
+
+  let ad = null;
+  for (const key of priorityKeys) {
+    const candidate = msg[key]?.contextInfo?.externalAdReply;
+    if (candidate && typeof candidate === 'object') {
+      ad = candidate;
+      break;
+    }
+  }
+
+  if (!ad) {
+    for (const val of Object.values(msg)) {
+      if (val && typeof val === 'object' && val.contextInfo?.externalAdReply && typeof val.contextInfo.externalAdReply === 'object') {
+        ad = val.contextInfo.externalAdReply;
+        break;
+      }
+    }
+  }
+
+  if (!ad) return null;
+
+  const ctwaClid = String(ad.ctwaClid || ad.ctwa_clid || '').trim() || null;
+  const metaAdId = String(ad.sourceId || ad.source_id || '').trim() || null;
+  const metaHeadline = String(ad.title || ad.body || '').trim() || null;
+  const sourceUrl = String(ad.sourceUrl || ad.source_url || '').trim() || null;
+
+  if (!ctwaClid && !metaAdId && !metaHeadline && !sourceUrl) {
+    return null;
+  }
+
+  return {
+    ctwaClid,
+    metaAdId,
+    metaHeadline,
+    sourceUrl
+  };
+}
+
 function sanitizeMediaFileKey(msgId) {
   return String(msgId || '').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
 }
@@ -1199,6 +1251,7 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
 
   const rawText = extractMessageText(m.message);
   const mediaInfo = extractMediaInfo(m.message);
+  const adReferral = extractAdReferral(m.message);
   const text = rawText || (mediaInfo ? '[Mídia]' : '');
   if (!text) return false;
 
@@ -1242,6 +1295,17 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
     return false;
   }
 
+  if (adReferral && !isMe) {
+    if (!chat.referral) {
+      chat.referral = { ...adReferral };
+    } else {
+      if (!chat.referral.ctwaClid && adReferral.ctwaClid) chat.referral.ctwaClid = adReferral.ctwaClid;
+      if (!chat.referral.metaAdId && adReferral.metaAdId) chat.referral.metaAdId = adReferral.metaAdId;
+      if (!chat.referral.metaHeadline && adReferral.metaHeadline) chat.referral.metaHeadline = adReferral.metaHeadline;
+      if (!chat.referral.sourceUrl && adReferral.sourceUrl) chat.referral.sourceUrl = adReferral.sourceUrl;
+    }
+  }
+
   chat.messages.push({
     id: msgId,
     from_me: isMe,
@@ -1257,7 +1321,8 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
       mimetype: mediaInfo.mimetype,
       fileName: mediaInfo.fileName,
       caption: mediaInfo.caption
-    } : {})
+    } : {}),
+    ...(adReferral ? { referral: adReferral } : {})
   });
 
   if (mediaInfo && (!fromHistory || (Date.now() - tsMs) <= MEDIA_RETENTION_MS)) {
@@ -1295,7 +1360,8 @@ async function upsertMessageIntoChat(inst, m, { fromHistory = false } = {}) {
     if (!groupMsg) {
       forwardWebhookEvent(inst, {
         ...m,
-        resolvedPhone: resolvedPhone || undefined
+        resolvedPhone: resolvedPhone || undefined,
+        ...(adReferral ? { referral: adReferral } : {})
       });
     }
   }
@@ -1860,7 +1926,8 @@ const server = http.createServer(async (req, res) => {
       return {
         ...cleanChat,
         is_group: Boolean(chat.is_group || isGroupJid(chat.jid)),
-        avatar: cached.url
+        avatar: cached.url,
+        referral: chat.referral || null
       };
     });
 
