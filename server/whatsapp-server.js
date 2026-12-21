@@ -1006,6 +1006,7 @@ function createInitialState(accountId, label, tenantId = 'default') {
     status: 'disconnected',
     qr: null,
     qrRaw: null,
+    pairingCode: null,
     user: null,
     lastError: null,
     updatedAt: new Date().toISOString()
@@ -1030,6 +1031,8 @@ function getOrCreateInstance(rawAccountId = 'default', label = '', rawTenantId =
       starting: false,
       reconnectTimer: null,
       reconnectAttempts: 0,
+      pendingPairing: null,
+      pairingWaiters: [],
       state: createInitialState(accountId, label, tenantId),
       lidToPnMap: new Map(),
       pnToLidMap: new Map(),
@@ -1055,11 +1058,56 @@ function serializeAccountSummary(inst) {
     label: inst.label,
     status: inst.state.status,
     qr: inst.state.qr,
+    pairingCode: inst.state.pairingCode || null,
     user: inst.state.user,
     lastError: inst.state.lastError,
     updatedAt: inst.state.updatedAt,
     chatsCount: inst.chatsMap.size
   };
+}
+
+function formatPairingCode(rawCode) {
+  if (!rawCode) return null;
+  const clean = String(rawCode).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (clean.length === 8) return `${clean.slice(0, 4)}-${clean.slice(4)}`;
+  return String(rawCode).trim() || null;
+}
+
+function resolvePairingWaiters(inst, err, code) {
+  if (!inst || !Array.isArray(inst.pairingWaiters) || inst.pairingWaiters.length === 0) return;
+  const waiters = inst.pairingWaiters.splice(0, inst.pairingWaiters.length);
+  waiters.forEach(w => {
+    clearTimeout(w.timer);
+    if (err) w.reject(err);
+    else w.resolve(code);
+  });
+}
+
+async function requestPairingCodeForInstance(inst, phoneDigits) {
+  if (!inst?.sock || typeof inst.sock.requestPairingCode !== 'function') {
+    throw new Error('Socket WhatsApp indisponivel para gerar codigo de pareamento.');
+  }
+  if (inst.state.status === 'connected' || inst.sock.user) {
+    return null;
+  }
+  const rawCode = await inst.sock.requestPairingCode(phoneDigits);
+  const formatted = formatPairingCode(rawCode);
+  inst.state.pairingCode = formatted;
+  inst.state.lastError = null;
+  inst.state.updatedAt = new Date().toISOString();
+  console.log(`[Baileys:${inst.key}] Pairing code gerado para +${phoneDigits}: ${formatted}`);
+  return formatted;
+}
+
+function waitForPairingCode(inst, phoneDigits, timeoutMs = 8500) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      inst.pairingWaiters = (inst.pairingWaiters || []).filter(w => w.timer !== timer);
+      reject(new Error('Tempo esgotado ao gerar o codigo de pareamento. Tente novamente.'));
+    }, timeoutMs);
+    inst.pairingWaiters = inst.pairingWaiters || [];
+    inst.pairingWaiters.push({ resolve, reject, timer });
+  });
 }
 
 function extractToken(req) {
@@ -1394,12 +1442,14 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
     const { state, saveCreds } = await useMultiFileAuthState(inst.authDir);
     const { version } = await fetchLatestBaileysVersion().catch(() => ({ version: [2, 3000, 1015901307] }));
 
-    if (state.creds && state.creds.me) {
+      if (state.creds && state.creds.me) {
       const me = state.creds.me;
       const phone = (me.id || '').split(':')[0] || (me.id || '').split('@')[0];
       inst.state.status = 'connected';
       inst.state.qr = null;
       inst.state.qrRaw = null;
+      inst.state.pairingCode = null;
+      inst.pendingPairing = null;
       inst.state.user = {
         id: me.id,
         phone: `+${phone}`,
@@ -1542,6 +1592,8 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
         inst.state.status = 'connected';
         inst.state.qr = null;
         inst.state.qrRaw = null;
+        inst.state.pairingCode = null;
+        inst.pendingPairing = null;
         inst.state.user = {
           id: me.id,
           phone: `+${phone}`,
@@ -1567,6 +1619,20 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
         }
         inst.state.updatedAt = new Date().toISOString();
         console.log(`[Baileys:${inst.key}] Novo QR Code real gerado pronto para leitura!`);
+
+        if (inst.pendingPairing && inst.pendingPairing.phoneDigits && !inst.pendingPairing.requested) {
+          inst.pendingPairing.requested = true;
+          const targetDigits = inst.pendingPairing.phoneDigits;
+          try {
+            const code = await requestPairingCodeForInstance(inst, targetDigits);
+            resolvePairingWaiters(inst, null, code);
+          } catch (pairErr) {
+            console.error(`[Baileys:${inst.key}] Erro ao solicitar pairing code:`, pairErr);
+            inst.pendingPairing = null;
+            inst.state.lastError = pairErr?.message || 'Falha ao gerar codigo de pareamento.';
+            resolvePairingWaiters(inst, pairErr);
+          }
+        }
       }
 
       if (connection === 'open') {
@@ -1578,6 +1644,9 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
         inst.state.status = 'connected';
         inst.state.qr = null;
         inst.state.qrRaw = null;
+        inst.state.pairingCode = null;
+        inst.pendingPairing = null;
+        resolvePairingWaiters(inst, null, null);
         inst.state.lastError = null;
         inst.state.user = {
           id: userId,
@@ -1604,6 +1673,9 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
           inst.state.user = null;
           inst.state.qr = null;
           inst.state.qrRaw = null;
+          inst.state.pairingCode = null;
+          inst.pendingPairing = null;
+          resolvePairingWaiters(inst, new Error('Sessao desconectada no aparelho (401).'));
           inst.state.lastError = 'Sessao desconectada no aparelho (401).';
           try {
             fs.rmSync(inst.authDir, { recursive: true, force: true });
@@ -1614,6 +1686,9 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
           inst.state.status = 'disconnected';
           inst.state.qr = null;
           inst.state.qrRaw = null;
+          inst.state.pairingCode = null;
+          inst.pendingPairing = null;
+          resolvePairingWaiters(inst, new Error('Pareamento expirou sem confirmacao.'));
           inst.state.lastError = 'QR Code expirou sem leitura. Clique em Atualizar QR Code quando for parear.';
         } else if (instances.has(inst.key)) {
           inst.sock = null;
@@ -1812,18 +1887,105 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify(inst.state));
   }
 
-  // ROUTE 2: Start connection / generate QR code for (tenantId, accountId)
+  // ROUTE 2: Start connection / generate QR code or Pairing Code for (tenantId, accountId)
   if (pathname === '/api/whatsapp/connect' || pathname === '/connect') {
     const body = req.method === 'POST' ? await readJsonBody(req) : {};
     const tenantId = normalizeTenantId(body.tenantId || queryTenantId);
     const targetId = body.accountId || queryAccountId || 'default';
     const label = body.label || url.searchParams.get('label') || '';
-    const inst = await startWhatsApp(targetId, label, tenantId);
+    const methodRaw = String(body.method || url.searchParams.get('method') || 'qr').trim().toLowerCase();
+    const method = methodRaw === 'pairing' ? 'pairing' : 'qr';
+    const phoneDigits = String(body.phoneNumber || url.searchParams.get('phoneNumber') || '').replace(/\D/g, '');
+
+    if (method === 'pairing' && (phoneDigits.length < 10 || phoneDigits.length > 15)) {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 400;
+      return res.end(JSON.stringify({
+        error: 'Informe phoneNumber valido com DDI (apenas digitos, ex.: 5548999999999) para pareamento por codigo.'
+      }));
+    }
+
+    const inst = getOrCreateInstance(targetId, label, tenantId);
+    if (inst.state.status === 'connected') {
+      res.setHeader('Content-Type', 'application/json');
+      res.statusCode = 200;
+      return res.end(JSON.stringify({
+        message: `WhatsApp (${inst.key}) ja esta conectado.`,
+        pairingCode: null,
+        state: inst.state
+      }));
+    }
+
+    if (method === 'pairing') {
+      // If socket is already open and waiting on QR, request pairing code directly without restarting
+      if (inst.sock && inst.state.status === 'qrcode') {
+        try {
+          const pairingCode = await requestPairingCodeForInstance(inst, phoneDigits);
+          res.setHeader('Content-Type', 'application/json');
+          res.statusCode = 200;
+          return res.end(JSON.stringify({
+            message: `Codigo de pareamento gerado para +${phoneDigits}.`,
+            pairingCode,
+            state: inst.state
+          }));
+        } catch (err) {
+          res.setHeader('Content-Type', 'application/json');
+          res.statusCode = 500;
+          return res.end(JSON.stringify({
+            error: err?.message || 'Falha ao gerar codigo de pareamento.',
+            pairingCode: null,
+            state: inst.state
+          }));
+        }
+      }
+
+      inst.pendingPairing = { phoneDigits, requested: false };
+      const waiter = waitForPairingCode(inst, phoneDigits, 8500);
+      await startWhatsApp(targetId, label, tenantId);
+
+      // If socket became ready immediately after startWhatsApp without firing another qr event
+      if (inst.sock && inst.state.status === 'qrcode' && inst.pendingPairing && !inst.pendingPairing.requested) {
+        inst.pendingPairing.requested = true;
+        try {
+          const code = await requestPairingCodeForInstance(inst, phoneDigits);
+          resolvePairingWaiters(inst, null, code);
+        } catch (pairErr) {
+          inst.pendingPairing = null;
+          resolvePairingWaiters(inst, pairErr);
+        }
+      }
+
+      try {
+        const pairingCode = await waiter;
+        res.setHeader('Content-Type', 'application/json');
+        res.statusCode = 200;
+        return res.end(JSON.stringify({
+          message: pairingCode
+            ? `Codigo de pareamento gerado para +${phoneDigits}.`
+            : `Iniciando conexao com WhatsApp (${inst.key})...`,
+          pairingCode: pairingCode || null,
+          state: inst.state
+        }));
+      } catch (err) {
+        res.setHeader('Content-Type', 'application/json');
+        res.statusCode = 500;
+        return res.end(JSON.stringify({
+          error: err?.message || 'Falha ao gerar codigo de pareamento.',
+          pairingCode: null,
+          state: inst.state
+        }));
+      }
+    }
+
+    inst.pendingPairing = null;
+    inst.state.pairingCode = null;
+    await startWhatsApp(targetId, label, tenantId);
 
     res.setHeader('Content-Type', 'application/json');
     res.statusCode = 200;
     return res.end(JSON.stringify({
       message: `Iniciando conexao com WhatsApp (${inst.key})...`,
+      pairingCode: inst.state.pairingCode || null,
       state: inst.state
     }));
   }
