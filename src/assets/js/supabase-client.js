@@ -2743,7 +2743,91 @@ class LocalCRMStore {
     };
   }
 
-  getWhatsAppAccounts() {
+  _getWhatsAppPrefsObj(data, tenantId) {
+    if (!data.whatsapp_prefs) data.whatsapp_prefs = {};
+    if (!data.whatsapp_prefs[tenantId]) {
+      data.whatsapp_prefs[tenantId] = {
+        hiddenChannels: [],
+        readState: {},
+        quickReplies: null
+      };
+    }
+    const prefs = data.whatsapp_prefs[tenantId];
+    if (!Array.isArray(prefs.hiddenChannels)) prefs.hiddenChannels = [];
+    if (!prefs.readState || typeof prefs.readState !== 'object') prefs.readState = {};
+    return prefs;
+  }
+
+  getWhatsAppHiddenChannels() {
+    const tenantId = this.getActiveTenantId();
+    const data = this.getData();
+    return [...this._getWhatsAppPrefsObj(data, tenantId).hiddenChannels];
+  }
+
+  hideWhatsAppChannel(accountId) {
+    if (!accountId) return;
+    const tenantId = this.getActiveTenantId();
+    const data = this.getData();
+    const prefs = this._getWhatsAppPrefsObj(data, tenantId);
+    if (!prefs.hiddenChannels.includes(accountId)) {
+      prefs.hiddenChannels.push(accountId);
+      this.saveData(data);
+    }
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('whatsapp-accounts-updated', { detail: this.getWhatsAppAccounts() }));
+    }
+  }
+
+  restoreWhatsAppChannel(accountId) {
+    if (!accountId) return;
+    const tenantId = this.getActiveTenantId();
+    const data = this.getData();
+    const prefs = this._getWhatsAppPrefsObj(data, tenantId);
+    prefs.hiddenChannels = prefs.hiddenChannels.filter(id => id !== accountId);
+    this.saveData(data);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('whatsapp-accounts-updated', { detail: this.getWhatsAppAccounts() }));
+    }
+  }
+
+  getWhatsAppReadState() {
+    const tenantId = this.getActiveTenantId();
+    const data = this.getData();
+    return { ...this._getWhatsAppPrefsObj(data, tenantId).readState };
+  }
+
+  markWhatsAppChatRead(chatKey, tsMs = Date.now()) {
+    if (!chatKey) return;
+    const tenantId = this.getActiveTenantId();
+    const data = this.getData();
+    const prefs = this._getWhatsAppPrefsObj(data, tenantId);
+    const nextTs = Math.max(Number(prefs.readState[chatKey]) || 0, Number(tsMs) || Date.now());
+    prefs.readState[chatKey] = nextTs;
+    this.saveData(data);
+  }
+
+  getWhatsAppQuickReplies() {
+    const defaults = [
+      { id: 'qr-1', label: 'Apresentação', text: 'Olá! Sou do time Metrifique-se. Como posso te ajudar hoje?' },
+      { id: 'qr-2', label: 'Envio de Proposta', text: 'Olá! Acabei de gerar sua proposta comercial personalizada. Podemos conversar 5 minutinhos?' },
+      { id: 'qr-3', label: 'Agendar Demo', text: 'Que tal marcarmos 15 minutos amanhã para eu te mostrar a plataforma na prática?' },
+      { id: 'qr-4', label: 'Agradecimento', text: 'Muito obrigado pela preferência! Ficamos à total disposição caso precise de algo.' }
+    ];
+    const tenantId = this.getActiveTenantId();
+    const data = this.getData();
+    const prefs = this._getWhatsAppPrefsObj(data, tenantId);
+    return Array.isArray(prefs.quickReplies) && prefs.quickReplies.length > 0 ? prefs.quickReplies : defaults;
+  }
+
+  saveWhatsAppQuickReplies(list) {
+    const tenantId = this.getActiveTenantId();
+    const data = this.getData();
+    const prefs = this._getWhatsAppPrefsObj(data, tenantId);
+    prefs.quickReplies = Array.isArray(list) ? list : [];
+    this.saveData(data);
+  }
+
+  getWhatsAppAccounts({ includeHidden = false } = {}) {
     const tenantId = this.getActiveTenantId();
     const data = this.getData();
     if (!data.whatsapp_accounts) data.whatsapp_accounts = {};
@@ -2758,7 +2842,10 @@ class LocalCRMStore {
       this.saveData(data);
     }
 
-    return accounts;
+    if (includeHidden) return accounts;
+    const hidden = new Set(this._getWhatsAppPrefsObj(data, tenantId).hiddenChannels);
+    const visible = accounts.filter(a => !hidden.has(a.id));
+    return visible.length > 0 ? visible : accounts;
   }
 
   getWhatsAppAccountById(accountId) {
@@ -2846,7 +2933,21 @@ class LocalCRMStore {
     const data = this.getData();
     const accounts = [...this.getWhatsAppAccounts()];
 
-    if (accounts.length <= 1 || accountId === 'default') {
+    if (accountId === 'default') {
+      const prefs = this._getWhatsAppPrefsObj(data, tenantId);
+      if (accounts.length > 1 && !prefs.hiddenChannels.includes('default')) {
+        prefs.hiddenChannels.push('default');
+        this.saveData(data);
+      }
+      return this.updateWhatsAppAccount('default', {
+        status: 'disconnected',
+        phone_number: '',
+        qrcode: '',
+        battery_level: 0
+      });
+    }
+
+    if (accounts.length <= 1) {
       return this.updateWhatsAppAccount(accountId || 'default', {
         status: 'disconnected',
         phone_number: '',
@@ -3215,18 +3316,31 @@ class LocalCRMStore {
     const chat = this.getWhatsAppChatById(chatId);
     if (!chat) return null;
 
-    const accounts = this.getWhatsAppAccounts();
+    const accounts = this.getWhatsAppAccounts({ includeHidden: true });
     const account = accounts.find(a => a.id === (chat.account_id || 'default'));
     const channelInfo = accounts.length > 1 && account ? ` (${account.label})` : '';
+    const ref = chat.referral && (chat.referral.ctwaClid || chat.referral.metaAdId || chat.referral.metaHeadline || chat.referral.sourceUrl)
+      ? chat.referral
+      : null;
+
+    const activityDesc = ref
+      ? `Veio de anúncio Meta Ads (${ref.metaHeadline || 'CTWA'}${ref.metaAdId ? ` • Ad ID: ${ref.metaAdId}` : ''}). Mensagem: "${chat.last_message || ''}"`
+      : `Iniciou conversa pelo WhatsApp com a mensagem: "${chat.last_message || ''}"`;
 
     const newLead = {
       name: chat.name || 'Lead WhatsApp',
       phone: chat.phone || '',
       email: '',
       company: chat.company || 'Contato via WhatsApp',
-      source: 'Orgânico',
-      tags: ['Orgânico', 'WhatsApp'],
-      score: 40,
+      source: ref ? 'Meta Ads WhatsApp' : 'WhatsApp Multi-Contas',
+      tags: ref ? ['Meta Ads', 'WhatsApp'] : ['Orgânico', 'WhatsApp'],
+      ...(ref ? {
+        ctwa_clid: ref.ctwaClid || '',
+        meta_ad_id: ref.metaAdId || '',
+        meta_headline: ref.metaHeadline || '',
+        referral_source_url: ref.sourceUrl || ''
+      } : {}),
+      score: ref ? 60 : 40,
       lifecycle_stage: 'lead',
       entry_date: new Date().toISOString(),
       assigned_to: (this.getUser() || {}).id || null,
@@ -3234,9 +3348,9 @@ class LocalCRMStore {
         {
           id: 'act-' + Date.now(),
           type: 'whatsapp',
-          title: `Lead gerado via WhatsApp${channelInfo}`,
-          desc: `Iniciou conversa pelo WhatsApp com a mensagem: "${chat.last_message || ''}"`,
-          text: `Iniciou conversa pelo WhatsApp com a mensagem: "${chat.last_message || ''}"`,
+          title: ref ? `Lead Meta Ads WhatsApp${channelInfo}` : `Lead gerado via WhatsApp${channelInfo}`,
+          desc: activityDesc,
+          text: activityDesc,
           date: new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }),
           created_at: new Date().toISOString(),
           user: (this.getUser() || {}).full_name || 'Sistema WhatsApp',

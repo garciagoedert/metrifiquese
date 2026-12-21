@@ -8,13 +8,19 @@
 class WhatsAppManager {
   constructor() {
     this.currentChatId = null;
-    this.currentFilter = 'all'; // 'all', 'unread', 'leads'
+    this.currentFilter = 'all'; // 'all', 'unread', 'groups', 'leads'
     this.searchQuery = '';
     this.activeAccountFilter = 'default';
     this.pairingAccountId = 'default';
     this.liveQrByAccount = {};
     this.serverAvailable = false;
     this.tablistObserver = null;
+    this.mediaBlobCache = new Map();
+    this.mediaLoadingKeys = new Set();
+    this.groupDetailCache = new Map();
+    this._lastRenderedChatId = null;
+    this._lastRenderedMsgCount = 0;
+    this._lastRenderedMsgId = null;
     this.init();
   }
 
@@ -26,6 +32,8 @@ class WhatsAppManager {
       this.bindEvents();
       this.bindTablistAccessibility();
       this.renderAccountTabs();
+      this.renderQuickReplies();
+      this.initLightboxFallback();
       this.refreshConfigUI();
       this.linkLeadsWithChats();
       this.renderChatList();
@@ -50,12 +58,12 @@ class WhatsAppManager {
       this.checkRealWhatsAppStatus();
     });
 
-    // Polling periodico pausado quando a aba esta oculta
+    // Polling periodico pausado quando a aba esta oculta (4.5s)
     this._statusInterval = setInterval(() => {
       if (!document.hidden) {
         this.checkRealWhatsAppStatus();
       }
-    }, 2500);
+    }, 4500);
 
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) {
@@ -69,7 +77,7 @@ class WhatsAppManager {
       if (this.currentChatId) {
         const chat = window.crmStore.getWhatsAppChatById(this.currentChatId);
         if (chat) {
-          this.renderMessages(chat);
+          this.renderMessages(chat, { fromPoll: true });
           this.renderLeadPanel(chat);
           this.updateComposerIndicator(chat);
         }
@@ -173,7 +181,97 @@ class WhatsAppManager {
       });
     }
 
-    document.querySelectorAll('[data-quick-template]').forEach(item => {
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('.modal.show, dialog[open]')) return;
+      if (this.currentChatId) {
+        this.closeActiveChat();
+      }
+    });
+
+    const chatListEl = document.getElementById('whatsapp-chat-list');
+    if (chatListEl) {
+      chatListEl.addEventListener('click', (e) => {
+        if (e.target === chatListEl && this.currentChatId) {
+          this.closeActiveChat();
+        }
+      });
+    }
+
+    const tabsBar = document.getElementById('whatsapp-account-tabs');
+    if (tabsBar && tabsBar.parentElement) {
+      tabsBar.parentElement.addEventListener('click', (e) => {
+        if ((e.target === tabsBar || e.target === tabsBar.parentElement) && this.currentChatId) {
+          this.closeActiveChat();
+        }
+      });
+    }
+  }
+
+  initLightboxFallback() {
+    const dialog = document.getElementById('wa-media-lightbox');
+    if (!dialog || dialog.dataset.fallbackBound === 'true') return;
+    dialog.dataset.fallbackBound = 'true';
+    if (!('closedBy' in HTMLDialogElement.prototype)) {
+      dialog.addEventListener('click', (event) => {
+        if (event.target !== dialog) return;
+        const rect = dialog.getBoundingClientRect();
+        const isInside = (
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width
+        );
+        if (!isInside) dialog.close();
+      });
+    }
+  }
+
+  openMediaLightbox(src, caption = '') {
+    const dialog = document.getElementById('wa-media-lightbox');
+    const img = document.getElementById('wa-lightbox-img');
+    const cap = document.getElementById('wa-lightbox-caption');
+    if (!dialog || !img || !src) return;
+    img.src = src;
+    if (cap) cap.textContent = caption || '';
+    if (typeof dialog.showModal === 'function') {
+      dialog.showModal();
+    } else {
+      window.open(src, '_blank', 'noopener');
+    }
+  }
+
+  closeActiveChat() {
+    this.currentChatId = null;
+    this._lastRenderedChatId = null;
+    this.closeMobileChat();
+    this.renderChatList();
+    this.renderEmptyThreadState();
+  }
+
+  renderQuickReplies() {
+    const bar = document.getElementById('wa-quick-replies-bar');
+    if (!bar || !window.crmStore || !window.crmStore.getWhatsAppQuickReplies) return;
+    const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
+    const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
+    const replies = window.crmStore.getWhatsAppQuickReplies();
+
+    bar.innerHTML = `
+      <span class="text-muted fw-bold d-inline-flex align-items-center gap-1 flex-shrink-0" style="font-size: 11px;">
+        <i class="ti ti-bolt text-warning" aria-hidden="true"></i> Rápidas:
+      </span>
+      ${replies.map(r => `
+        <button type="button" class="wa-quick-chip" data-quick-template="${escAttr(r.text)}" title="${escAttr(r.text)}">
+          ${esc(r.label)}
+        </button>
+      `).join('')}
+      <button type="button" class="wa-quick-chip border-dashed text-muted" onclick="window.whatsAppManager.manageQuickReplies()" title="Adicionar ou editar respostas rápidas" aria-label="Adicionar resposta rápida">
+        <i class="ti ti-plus" aria-hidden="true"></i>
+      </button>
+    `;
+
+    const msgInput = document.getElementById('chat-message-input');
+    bar.querySelectorAll('[data-quick-template]').forEach(item => {
       item.addEventListener('click', (e) => {
         e.preventDefault();
         const text = item.getAttribute('data-quick-template');
@@ -183,6 +281,62 @@ class WhatsAppManager {
         }
       });
     });
+  }
+
+  async manageQuickReplies() {
+    if (!window.mqUI || !window.crmStore) return;
+    const label = await window.mqUI.prompt({
+      title: 'Nova Resposta Rápida',
+      label: 'Nome curto do botão (ex: Horários, Valor)',
+      placeholder: 'Ex: Endereço',
+      confirmLabel: 'Continuar',
+      required: true
+    });
+    if (!label || !label.trim()) return;
+    const text = await window.mqUI.prompt({
+      title: `Texto para "${label.trim()}"`,
+      label: 'Mensagem que será inserida ao clicar',
+      placeholder: 'Ex: Nosso endereço é...',
+      multiline: true,
+      confirmLabel: 'Salvar',
+      required: true
+    });
+    if (!text || !text.trim()) return;
+    const current = window.crmStore.getWhatsAppQuickReplies();
+    window.crmStore.saveWhatsAppQuickReplies([...current, { id: `qr-${Date.now()}`, label: label.trim(), text: text.trim() }]);
+    this.renderQuickReplies();
+    window.mqUI.toast('Resposta rápida adicionada!', { type: 'success' });
+  }
+
+  formatLocalTime(ts, fallback = '') {
+    if (!ts) return fallback || '';
+    const d = new Date(Number(ts));
+    if (Number.isNaN(d.getTime())) return fallback || '';
+    const tz = 'America/Sao_Paulo';
+    const nowStr = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, dateStyle: 'short' }).format(new Date());
+    const dStr = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, dateStyle: 'short' }).format(d);
+    const timePart = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, hour: '2-digit', minute: '2-digit' }).format(d);
+    if (dStr === nowStr) return timePart;
+    const dayMonth = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, day: '2-digit', month: '2-digit' }).format(d);
+    return `${dayMonth} ${timePart}`;
+  }
+
+  getChatReadKey(chat) {
+    return `${chat.account_id || 'default'}::${chat.jid || chat.id}`;
+  }
+
+  getChatSortTimestamp(chat) {
+    let maxTs = Number(chat?.last_timestamp) || 0;
+    const msgs = Array.isArray(chat?.messages) ? chat.messages : [];
+    for (let i = msgs.length - 1; i >= 0; i--) {
+      const t = Number(msgs[i]?.timestamp) || 0;
+      if (t > maxTs) maxTs = t;
+    }
+    return maxTs;
+  }
+
+  isGroupChat(chat) {
+    return Boolean(chat && (chat.is_group || (typeof chat.jid === 'string' && chat.jid.endsWith('@g.us'))));
   }
 
   // --- ACCESSIBLE MULTI-WHATSAPP TABS ---
@@ -303,6 +457,9 @@ class WhatsAppManager {
           ? 'wa-status-dot--pending'
           : 'wa-status-dot--offline';
       const dotStyle = acc.status === 'connected' && acc.color ? `background-color: ${/^#[0-9a-fA-F]{6}$/.test(acc.color) ? acc.color : '#15803D'};` : '';
+      const tooltipParts = [acc.label || 'WhatsApp'];
+      if (acc.phone_number) tooltipParts.push(acc.phone_number);
+      tooltipParts.push('Duplo clique para renomear');
 
       tabsData.push({
         id: acc.id,
@@ -310,7 +467,7 @@ class WhatsAppManager {
         dotClass,
         dotStyle,
         unread: unreadByAccount[acc.id] || 0,
-        sub: acc.status === 'connected' && acc.phone_number ? acc.phone_number : ''
+        tooltip: tooltipParts.join(' • ')
       });
     });
 
@@ -321,7 +478,7 @@ class WhatsAppManager {
     tablist.innerHTML = tabsData.map(tab => {
       const isSelected = tab.id === this.activeAccountFilter;
       const safeId = escAttr(tab.id);
-      const renameTitle = tab.id !== 'all' ? ' title="Duplo clique para renomear esta aba"' : '';
+      const renameTitle = tab.id !== 'all' ? ` title="${escAttr(tab.tooltip)}"` : '';
       return `
         <button type="button"
                 role="tab"
@@ -333,7 +490,6 @@ class WhatsAppManager {
                 ${isSelected ? 'focusgroupstart' : ''}>
           <span class="wa-status-dot ${tab.dotClass}" style="${tab.dotStyle}" aria-hidden="true"></span>
           <span>${esc(tab.label)}</span>
-          ${tab.sub ? `<span class="text-muted d-none d-lg-inline" style="font-size: 11px; font-weight: 500;">${esc(tab.sub)}</span>` : ''}
           ${tab.unread > 0 ? `<span class="wa-tab-badge">${tab.unread > 99 ? '99+' : tab.unread}</span>` : ''}
         </button>
       `;
@@ -676,15 +832,22 @@ class WhatsAppManager {
       return true;
     });
 
+    const readState = window.crmStore && window.crmStore.getWhatsAppReadState ? window.crmStore.getWhatsAppReadState() : {};
     let updated = false;
     realChats.forEach(rc => {
       rc.account_id = rc.account_id || 'default';
+      const readKey = this.getChatReadKey(rc);
+      const serverTs = Number(rc.last_timestamp) || 0;
+      const alreadyRead = Boolean(readState[readKey] && serverTs && Number(readState[readKey]) >= serverTs);
       const existing = window.crmStore.getWhatsAppChatById(rc.id) || (rc.jid
         ? window.crmStore.getWhatsAppChats(rc.account_id).find(c => c.jid === rc.jid)
         : null);
 
       if (!existing) {
-        window.crmStore.saveWhatsAppChat(rc);
+        window.crmStore.saveWhatsAppChat({
+          ...rc,
+          unread_count: alreadyRead ? 0 : (rc.unread_count || 0)
+        });
         updated = true;
         return;
       }
@@ -694,10 +857,12 @@ class WhatsAppManager {
       const phoneChanged = rc.phone !== undefined && rc.phone !== existing.phone;
       const jidChanged = Boolean(rc.jid && rc.jid !== existing.jid);
       const avatarChanged = Boolean(rc.avatar && rc.avatar !== existing.avatar);
+      const refChanged = Boolean(rc.referral && JSON.stringify(rc.referral) !== JSON.stringify(existing.referral || null));
+      const groupChanged = Boolean(rc.is_group !== existing.is_group || rc.participants_count !== existing.participants_count);
       const nameImproved = Boolean(rc.name && rc.name !== existing.name && rc.name !== 'Eu' && (!existing.lead_id || existing.name === 'Eu' || existing.name.startsWith('+')));
       const msgsChanged = remoteMsgs.length !== existingMsgs.length || (rc.last_message && rc.last_message !== existing.last_message);
 
-      if (msgsChanged || phoneChanged || jidChanged || avatarChanged || nameImproved) {
+      if (msgsChanged || phoneChanged || jidChanged || avatarChanged || refChanged || groupChanged || nameImproved) {
         const mergedMessages = [...remoteMsgs];
         const remoteIds = new Set(remoteMsgs.map(m => m.id));
         const now = Date.now();
@@ -715,13 +880,16 @@ class WhatsAppManager {
           jid: rc.jid || existing.jid,
           lidJid: rc.lidJid || existing.lidJid,
           pnJid: rc.pnJid || existing.pnJid,
+          is_group: Boolean(rc.is_group || existing.is_group),
+          participants_count: rc.participants_count !== undefined ? rc.participants_count : existing.participants_count,
+          referral: rc.referral || existing.referral || null,
           avatar: rc.avatar || existing.avatar,
           phone: rc.phone !== undefined ? rc.phone : existing.phone,
           name: existing.lead_id ? existing.name : (nameImproved ? rc.name : existing.name),
           last_message: rc.last_message || existing.last_message,
           last_message_time: rc.last_message_time || existing.last_message_time,
           last_timestamp: rc.last_timestamp || existing.last_timestamp,
-          unread_count: Math.max(existing.unread_count || 0, rc.unread_count || 0),
+          unread_count: alreadyRead ? 0 : Math.max(existing.unread_count || 0, rc.unread_count || 0),
           messages: mergedMessages.length > 0 ? mergedMessages : existingMsgs
         });
         updated = true;
@@ -735,7 +903,7 @@ class WhatsAppManager {
       if (this.currentChatId) {
         const chat = window.crmStore.getWhatsAppChatById(this.currentChatId);
         if (chat) {
-          this.renderMessages(chat);
+          this.renderMessages(chat, { fromPoll: true });
           this.renderLeadPanel(chat);
         }
       }
@@ -903,29 +1071,36 @@ class WhatsAppManager {
     const listEl = document.getElementById('whatsapp-accounts-manager-list');
     if (!listEl) return;
 
-    const accounts = this.getAccounts();
+    const allAccounts = window.crmStore ? window.crmStore.getWhatsAppAccounts({ includeHidden: true }) : this.getAccounts();
+    const hiddenSet = new Set(window.crmStore && window.crmStore.getWhatsAppHiddenChannels ? window.crmStore.getWhatsAppHiddenChannels() : []);
+    const visibleCount = allAccounts.filter(a => !hiddenSet.has(a.id)).length;
     const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
     const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
 
-    listEl.innerHTML = accounts.map(acc => {
+    listEl.innerHTML = allAccounts.map(acc => {
+      const isHidden = hiddenSet.has(acc.id);
       const isSelected = acc.id === this.pairingAccountId;
       const safeId = escAttr(acc.id);
       const safeColor = /^#[0-9a-fA-F]{6}$/.test(acc.color || '') ? acc.color : '#143E2B';
       const isConnected = acc.status === 'connected';
       const isPending = acc.status === 'qrcode' || acc.status === 'connecting';
-      const statusLabel = isConnected
-        ? (acc.phone_number || 'Conectado')
-        : isPending
-          ? 'Aguardando QR Code'
-          : 'Desconectado';
-      const statusClass = isConnected
-        ? 'bg-light-success text-success'
-        : isPending
-          ? 'bg-light-warning text-warning'
-          : 'bg-light text-muted border';
+      const statusLabel = isHidden
+        ? 'Oculto'
+        : isConnected
+          ? (acc.phone_number || 'Conectado')
+          : isPending
+            ? 'Aguardando QR Code'
+            : 'Desconectado';
+      const statusClass = isHidden
+        ? 'bg-light text-muted border'
+        : isConnected
+          ? 'bg-light-success text-success'
+          : isPending
+            ? 'bg-light-warning text-warning'
+            : 'bg-light text-muted border';
 
       return `
-        <div class="wa-account-card ${isSelected ? 'is-active' : ''}">
+        <div class="wa-account-card ${isSelected ? 'is-active' : ''} ${isHidden ? 'opacity-75' : ''}">
           <div class="d-flex align-items-center gap-2 min-w-0">
             <span class="rounded-circle flex-shrink-0" style="width: 12px; height: 12px; background-color: ${safeColor};" aria-hidden="true"></span>
             <div class="min-w-0">
@@ -937,25 +1112,41 @@ class WhatsAppManager {
             </div>
           </div>
           <div class="d-flex align-items-center gap-1 flex-shrink-0">
-            <button type="button" class="btn btn-sm ${isSelected ? 'btn-primary' : 'btn-outline-primary'} px-2 py-1"
-                    onclick="window.whatsAppManager.selectPairingAccount('${safeId}')" title="Selecionar este canal para parear ou configurar">
-              <i class="ti ti-qrcode" aria-hidden="true"></i>
-              <span class="d-none d-sm-inline">${isConnected ? 'Gerenciar' : 'Parear'}</span>
-            </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-1"
-                    onclick="window.whatsAppManager.renameAccountPrompt('${safeId}')" title="Renomear canal" aria-label="Renomear canal ${escAttr(acc.label)}">
-              <i class="ti ti-pencil" aria-hidden="true"></i>
-            </button>
-            ${accounts.length > 1 && acc.id !== 'default' ? `
-              <button type="button" class="btn btn-sm btn-light-danger px-2 py-1"
-                      onclick="window.whatsAppManager.deleteAccountPrompt('${safeId}')" title="Remover canal" aria-label="Remover canal ${escAttr(acc.label)}">
-                <i class="ti ti-trash" aria-hidden="true"></i>
+            ${isHidden ? `
+              <button type="button" class="btn btn-sm btn-outline-success px-2 py-1"
+                      onclick="window.whatsAppManager.restoreChannel('${safeId}')" title="Restaurar este canal nas abas">
+                <i class="ti ti-restore" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">Restaurar</span>
               </button>
-            ` : ''}
+            ` : `
+              <button type="button" class="btn btn-sm ${isSelected ? 'btn-primary' : 'btn-outline-primary'} px-2 py-1"
+                      onclick="window.whatsAppManager.selectPairingAccount('${safeId}')" title="Selecionar este canal para parear ou configurar">
+                <i class="ti ti-qrcode" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">${isConnected ? 'Gerenciar' : 'Parear'}</span>
+              </button>
+              <button type="button" class="btn btn-sm btn-outline-secondary px-2 py-1"
+                      onclick="window.whatsAppManager.renameAccountPrompt('${safeId}')" title="Renomear canal" aria-label="Renomear canal ${escAttr(acc.label)}">
+                <i class="ti ti-pencil" aria-hidden="true"></i>
+              </button>
+              ${visibleCount > 1 ? `
+                <button type="button" class="btn btn-sm btn-light-danger px-2 py-1"
+                        onclick="window.whatsAppManager.deleteAccountPrompt('${safeId}')" title="${acc.id === 'default' ? 'Ocultar canal padrão' : 'Remover canal'}" aria-label="Remover canal ${escAttr(acc.label)}">
+                  <i class="ti ti-trash" aria-hidden="true"></i>
+                </button>
+              ` : ''}
+            `}
           </div>
         </div>
       `;
     }).join('');
+  }
+
+  restoreChannel(accountId) {
+    if (!window.crmStore || !window.crmStore.restoreWhatsAppChannel) return;
+    window.crmStore.restoreWhatsAppChannel(accountId);
+    this.renderAccountsManagerList();
+    this.renderAccountTabs();
+    if (window.mqUI) window.mqUI.toast('Canal restaurado com sucesso!', { type: 'success' });
   }
 
   renderPairingBanner() {
@@ -1487,27 +1678,51 @@ class WhatsAppManager {
     const visibleLeads = window.crmStore.getLeads();
     const visibleLeadIds = new Set(visibleLeads.map(l => l.id));
     const canViewAll = window.crmStore.canAccess('view_all_leads');
+    const readState = window.crmStore.getWhatsAppReadState ? window.crmStore.getWhatsAppReadState() : {};
+
+    // Filtro defensivo: descarta contatos individuais vazios, MAS sempre preserva grupos (@g.us)
+    chats = chats.filter(chat => {
+      if (this.isGroupChat(chat)) return true;
+      const hasMsgs = Array.isArray(chat.messages) && chat.messages.length > 0;
+      const hasLast = Boolean(chat.last_message && String(chat.last_message).trim());
+      return hasMsgs || hasLast;
+    });
+
+    const hasAnyGroups = chats.some(c => this.isGroupChat(c));
+    const groupsBtn = document.getElementById('wa-filter-groups-btn');
+    if (groupsBtn) {
+      groupsBtn.classList.toggle('d-none', !hasAnyGroups);
+    }
 
     chats.forEach(chat => {
+      if (this.isGroupChat(chat)) return; // Nunca vincular grupos a leads
       if (!chat.lead_id && chat.phone) {
         const last8 = chat.phone.replace(/\D/g, '').slice(-8);
-        const l = allTenantLeads.find(lead => (lead.phone || '').replace(/\D/g, '').endsWith(last8));
-        if (l) {
-          chat.lead_id = l.id;
-          chat.name = l.name || chat.name;
-          chat.company = l.company || chat.company;
+        if (last8) {
+          const l = allTenantLeads.find(lead => (lead.phone || '').replace(/\D/g, '').endsWith(last8));
+          if (l) {
+            chat.lead_id = l.id;
+            chat.name = l.name || chat.name;
+            chat.company = l.company || chat.company;
+          }
         }
+      }
+      const key = this.getChatReadKey(chat);
+      if (readState[key] && Number(readState[key]) >= this.getChatSortTimestamp(chat)) {
+        chat.unread_count = 0;
       }
     });
 
     if (!canViewAll) {
-      chats = chats.filter(c => !c.lead_id || visibleLeadIds.has(c.lead_id));
+      chats = chats.filter(c => this.isGroupChat(c) || !c.lead_id || visibleLeadIds.has(c.lead_id));
     }
 
     if (this.currentFilter === 'unread') {
       chats = chats.filter(c => c.unread_count > 0);
+    } else if (this.currentFilter === 'groups') {
+      chats = chats.filter(c => this.isGroupChat(c));
     } else if (this.currentFilter === 'leads') {
-      const chatPhoneSet = new Set(chats.map(c => (c.phone || '').replace(/\D/g, '').slice(-8)));
+      const chatPhoneSet = new Set(chats.filter(c => !this.isGroupChat(c)).map(c => (c.phone || '').replace(/\D/g, '').slice(-8)));
       const leadsWithoutChat = visibleLeads.filter(l => l.phone && !chatPhoneSet.has(l.phone.replace(/\D/g, '').slice(-8)));
 
       const virtualLeadChats = leadsWithoutChat.map(lead => ({
@@ -1521,10 +1736,11 @@ class WhatsAppManager {
         avatar: lead.avatar || '../assets/images/profile/user-1.jpg',
         last_message: 'Toque para iniciar atendimento no WhatsApp',
         last_message_time: 'Lead CRM',
+        last_timestamp: 0,
         unread_count: 0
       }));
 
-      chats = [...chats.filter(c => !!c.lead_id), ...virtualLeadChats];
+      chats = [...chats.filter(c => !this.isGroupChat(c) && !!c.lead_id), ...virtualLeadChats];
     }
 
     if (this.searchQuery) {
@@ -1536,6 +1752,7 @@ class WhatsAppManager {
       );
     }
 
+    chats.sort((a, b) => this.getChatSortTimestamp(b) - this.getChatSortTimestamp(a));
     return chats;
   }
 
@@ -1591,11 +1808,14 @@ class WhatsAppManager {
         ? `<span class="badge bg-primary rounded-pill px-2 py-1 fs-1">${Number(chat.unread_count)}</span>`
         : '';
 
+      const isGrp = this.isGroupChat(chat);
       const leadTag = isVirtual
         ? `<span class="badge bg-light-success text-success" style="font-size: 10px;"><i class="ti ti-plus me-1" aria-hidden="true"></i>Iniciar</span>`
-        : isLead
-          ? `<span class="badge bg-light-primary text-primary" style="font-size: 10px;">Lead CRM</span>`
-          : `<span class="badge bg-light text-muted border" style="font-size: 10px;">Contato</span>`;
+        : isGrp
+          ? `<span class="badge bg-light-info text-info" style="font-size: 10px;"><i class="ti ti-users me-1" aria-hidden="true"></i>Grupo</span>`
+          : isLead
+            ? `<span class="badge bg-light-primary text-primary" style="font-size: 10px;">Lead CRM</span>`
+            : `<span class="badge bg-light text-muted border" style="font-size: 10px;">Contato</span>`;
 
       const channelChip = showChannelChips && chatAcc
         ? `<span class="wa-channel-chip text-truncate" title="Canal: ${escAttr(chatAcc.label)}"><span class="wa-status-dot" style="width:6px;height:6px;background-color:${safeAccColor};" aria-hidden="true"></span><span class="text-truncate">${esc(chatAcc.label)}</span></span>`
@@ -1606,6 +1826,8 @@ class WhatsAppManager {
         : `window.whatsAppManager.selectChat('${escAttr(chat.id)}')`;
 
       const avatarSrc = escAttr(safeUrl(chat.avatar, '../assets/images/profile/user-1.jpg'));
+      const previewText = chat.last_message || (isGrp ? `Grupo${chat.participants_count ? ` • ${chat.participants_count} participantes` : ''}` : 'Nenhuma mensagem');
+      const displayTime = this.formatLocalTime(this.getChatSortTimestamp(chat), chat.last_message_time || '');
 
       return `
         <button type="button" class="wa-chat-item ${isSelected ? 'is-selected' : ''}" onclick="${clickHandler}">
@@ -1617,10 +1839,10 @@ class WhatsAppManager {
             <div class="wa-chat-item-body">
               <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
                 <h6 class="mb-0 fw-semibold text-truncate fs-3 text-dark">${esc(chat.name)}</h6>
-                <span class="text-muted flex-shrink-0" style="font-size: 11px;">${esc(chat.last_message_time || '')}</span>
+                <span class="text-muted flex-shrink-0" style="font-size: 11px;">${esc(displayTime)}</span>
               </div>
               <p class="mb-1 text-muted fs-2 wa-chat-item-preview">
-                ${esc(chat.last_message || 'Nenhuma mensagem')}
+                ${esc(previewText)}
               </p>
               <div class="d-flex align-items-center justify-content-between gap-1">
                 <div class="d-flex align-items-center gap-1 min-w-0">
@@ -1643,6 +1865,12 @@ class WhatsAppManager {
 
     const shell = document.getElementById('whatsapp-shell');
     if (shell) shell.classList.add('mobile-chat-open');
+
+    const readKey = this.getChatReadKey(chat);
+    const readTs = Math.max(this.getChatSortTimestamp(chat), Date.now());
+    if (window.crmStore.markWhatsAppChatRead) {
+      window.crmStore.markWhatsAppChatRead(readKey, readTs);
+    }
 
     if (chat.unread_count > 0) {
       const targetAcc = this.getAccountById(chat.account_id || 'default');
@@ -1782,44 +2010,155 @@ class WhatsAppManager {
         </div>
 
         <div class="d-flex align-items-center gap-2 flex-shrink-0">
-          <a class="btn btn-sm btn-outline-secondary d-none d-md-flex align-items-center gap-1" 
-             title="Abrir no WhatsApp Web Oficial"
-             href="https://wa.me/${encodeURIComponent(cleanWaDigits)}"
-             target="_blank"
-             rel="noopener noreferrer">
-            <i class="ti ti-external-link" aria-hidden="true"></i>
-            <span class="d-none d-lg-inline">Abrir Externo</span>
-          </a>
+          ${!this.isGroupChat(chat) && cleanWaDigits ? `
+            <a class="btn btn-sm btn-outline-secondary d-none d-md-flex align-items-center gap-1" 
+               title="Abrir no WhatsApp Web Oficial"
+               href="https://wa.me/${encodeURIComponent(cleanWaDigits)}"
+               target="_blank"
+               rel="noopener noreferrer">
+              <i class="ti ti-external-link" aria-hidden="true"></i>
+              <span class="d-none d-lg-inline">Abrir Externo</span>
+            </a>
+          ` : ''}
           
           <button type="button" class="btn btn-sm btn-light-primary text-primary d-flex align-items-center gap-1"
                   onclick="window.whatsAppManager.toggleLeadDrawer()">
-            <i class="ti ti-user-check" aria-hidden="true"></i>
-            <span class="d-none d-sm-inline">${isLead ? 'Ver Lead' : 'Cadastrar Lead'}</span>
+            <i class="ti ${this.isGroupChat(chat) ? 'ti-users' : 'ti-user-check'}" aria-hidden="true"></i>
+            <span class="d-none d-sm-inline">${this.isGroupChat(chat) ? 'Integrantes' : (isLead ? 'Ver Lead' : 'Cadastrar Lead')}</span>
+          </button>
+
+          <button type="button" class="btn btn-sm btn-light text-secondary d-none d-md-inline-flex align-items-center justify-content-center px-2"
+                  onclick="window.whatsAppManager.closeActiveChat()" title="Fechar conversa (Esc)" aria-label="Fechar conversa">
+            <i class="ti ti-x fs-4" aria-hidden="true"></i>
           </button>
         </div>
       </div>
     `;
   }
 
-  renderMessages(chat) {
+  async fetchMediaBlobUrl(chat, msg, { download = false } = {}) {
+    if (!chat || !msg || !msg.id) return null;
+    const accId = chat.account_id || 'default';
+    const cacheKey = `${accId}::${msg.id}::${download ? 'dl' : 'view'}`;
+    if (this.mediaBlobCache.has(cacheKey)) {
+      return this.mediaBlobCache.get(cacheKey);
+    }
+
+    const candidates = Array.from(new Set([chat.jid, chat.lidJid, chat.pnJid].filter(Boolean)));
+    const tenantId = this.getActiveTenantId();
+    const acc = this.getAccountById(accId);
+
+    for (const candidateJid of candidates) {
+      const qs = `tenantId=${encodeURIComponent(tenantId)}&accountId=${encodeURIComponent(accId)}&messageId=${encodeURIComponent(msg.id)}&jid=${encodeURIComponent(candidateJid)}${download ? '&download=1' : ''}`;
+      const bases = acc && acc.server_url ? [acc.server_url.replace(/\/+$/, ''), ...this.serverUrls] : this.serverUrls;
+
+      for (const base of bases) {
+        try {
+          const url = base ? `${base}/api/whatsapp/media?${qs}` : `/api/whatsapp/media?${qs}`;
+          const headers = { 'x-tenant-id': tenantId };
+          if (acc && acc.server_url && base === acc.server_url.replace(/\/+$/, '') && acc.api_key) {
+            headers.apikey = acc.api_key;
+          }
+          const res = await fetch(url, { headers });
+          if (res.ok) {
+            const blob = await res.blob();
+            const objUrl = URL.createObjectURL(blob);
+            this.mediaBlobCache.set(cacheKey, objUrl);
+            return objUrl;
+          }
+          if (res.status === 404) break; // tenta próximo JID candidato
+        } catch (_) {}
+      }
+    }
+    return null;
+  }
+
+  hydrateMediaNodes(chat) {
+    const container = document.getElementById('chat-messages-container');
+    if (!container || !chat) return;
+    const msgs = chat.messages || [];
+    container.querySelectorAll('[data-media-msg-id]').forEach(el => {
+      const msgId = el.getAttribute('data-media-msg-id');
+      const loadKey = `${chat.id}::${msgId}`;
+      if (this.mediaLoadingKeys.has(loadKey) || el.dataset.loaded === 'true') return;
+      const msg = msgs.find(m => m.id === msgId);
+      if (!msg) return;
+      this.mediaLoadingKeys.add(loadKey);
+
+      this.fetchMediaBlobUrl(chat, msg).then(objUrl => {
+        this.mediaLoadingKeys.delete(loadKey);
+        if (!objUrl) return;
+        const target = container.querySelector(`[data-media-msg-id="${CSS.escape(msgId)}"]`);
+        if (!target) return;
+        target.dataset.loaded = 'true';
+        if (target.tagName === 'IMG') {
+          target.src = objUrl;
+          target.classList.remove('opacity-50');
+          target.onclick = () => this.openMediaLightbox(objUrl, msg.caption || msg.fileName || '');
+        } else if (target.tagName === 'AUDIO' || target.tagName === 'VIDEO') {
+          target.src = objUrl;
+        } else if (target.tagName === 'A') {
+          target.href = objUrl;
+          target.download = msg.fileName || 'documento';
+        }
+      });
+    });
+  }
+
+  renderMessages(chat, { fromPoll = false } = {}) {
     const container = document.getElementById('chat-messages-container');
     if (!container) return;
 
     const messages = chat.messages || [];
+    const lastId = messages.length > 0 ? messages[messages.length - 1].id : null;
+
+    // Protege player de áudio/vídeo contra interrupção do polling
+    if (fromPoll && this._lastRenderedChatId === chat.id) {
+      const activeMedia = [...container.querySelectorAll('audio, video')].some(m => !m.paused && !m.ended);
+      if (activeMedia && messages.length === this._lastRenderedMsgCount && lastId === this._lastRenderedMsgId) {
+        return;
+      }
+    }
+
+    this._lastRenderedChatId = chat.id;
+    this._lastRenderedMsgCount = messages.length;
+    this._lastRenderedMsgId = lastId;
+
     const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
+    const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
 
     if (messages.length === 0) {
+      const isGrp = this.isGroupChat(chat);
       container.innerHTML = `
         <div class="text-center py-5 text-muted my-auto">
           <div class="bg-white rounded-circle p-3 d-inline-flex mb-3 shadow-sm border" aria-hidden="true">
-            <i class="ti ti-message-dots text-primary fs-8"></i>
+            <i class="ti ${isGrp ? 'ti-users' : 'ti-message-dots'} text-primary fs-8"></i>
           </div>
           <h6>Nenhuma mensagem nesta conversa ainda</h6>
-          <p class="small text-muted mb-0">Envie uma mensagem abaixo para iniciar o atendimento.</p>
+          <p class="small text-muted mb-0">${isGrp ? 'As próximas mensagens do grupo aparecerão aqui em tempo real.' : 'Envie uma mensagem abaixo para iniciar o atendimento.'}</p>
         </div>
       `;
       return;
     }
+
+    // Agrupa reações estilo WhatsApp na bolha anterior
+    const items = [];
+    const reactionRegex = /^Reagiu com\s+(.+)$/i;
+    messages.forEach(msg => {
+      const match = typeof msg.text === 'string' ? msg.text.trim().match(reactionRegex) : null;
+      if (match && match[1] && match[1].trim().length <= 16) {
+        const emoji = match[1].trim();
+        const prevItem = [...items].reverse().find(it => it.type === 'message');
+        const info = { emoji, author: msg.sender_name || (msg.from_me ? 'Você' : 'Contato'), time: this.formatLocalTime(msg.timestamp, msg.time) };
+        if (prevItem) {
+          prevItem.reactions.push(info);
+        } else {
+          items.push({ type: 'standalone_reaction', info });
+        }
+      } else {
+        items.push({ type: 'message', msg, reactions: [] });
+      }
+    });
 
     let html = `
       <div class="text-center my-3">
@@ -1829,29 +2168,92 @@ class WhatsAppManager {
       </div>
     `;
 
-    messages.forEach(msg => {
+    items.forEach(item => {
+      if (item.type === 'standalone_reaction') {
+        html += `
+          <div class="d-flex mb-2 justify-content-start">
+            <span class="wa-reaction-standalone" title="${escAttr(`${item.info.author} • ${item.info.time}`)}">
+              <span>${esc(item.info.emoji)}</span>
+              <small class="text-muted">${esc(item.info.author)}</small>
+            </span>
+          </div>
+        `;
+        return;
+      }
+
+      const msg = item.msg;
       const isMe = msg.from_me;
+      const displayTime = this.formatLocalTime(msg.timestamp, msg.time || '');
+      const statusTitle = msg.status === 'failed' ? 'Falha no envio' : 'Entregue e Lida';
       const checkIcon = isMe
-        ? `<i class="ti ti-checks wa-bubble-out-check ms-1" title="Entregue e Lida" aria-label="Entregue"></i>`
+        ? (msg.status === 'failed'
+          ? `<i class="ti ti-alert-circle text-danger ms-1" title="${statusTitle}" aria-label="${statusTitle}"></i>`
+          : `<i class="ti ti-checks wa-bubble-out-check ms-1" title="${statusTitle}" aria-label="Entregue"></i>`)
         : '';
+
+      let mediaHtml = '';
+      if (msg.hasMedia && msg.id) {
+        const safeId = escAttr(msg.id);
+        const cachedUrl = this.mediaBlobCache.get(`${chat.account_id || 'default'}::${msg.id}::view`) || '';
+        if (msg.mediaType === 'image') {
+          mediaHtml = `<img class="wa-media-img ${cachedUrl ? '' : 'opacity-50'}" data-media-msg-id="${safeId}" ${cachedUrl ? `data-loaded="true" src="${escAttr(cachedUrl)}"` : 'src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"'} alt="${escAttr(msg.caption || 'Imagem')}" />`;
+        } else if (msg.mediaType === 'sticker') {
+          mediaHtml = `<img class="wa-media-sticker ${cachedUrl ? '' : 'opacity-50'}" data-media-msg-id="${safeId}" ${cachedUrl ? `data-loaded="true" src="${escAttr(cachedUrl)}"` : 'src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"'} alt="Figurinha" />`;
+        } else if (msg.mediaType === 'audio') {
+          mediaHtml = `<audio class="wa-media-audio" controls preload="metadata" data-media-msg-id="${safeId}" ${cachedUrl ? `data-loaded="true" src="${escAttr(cachedUrl)}"` : ''}></audio>`;
+        } else if (msg.mediaType === 'video') {
+          mediaHtml = `<video class="wa-media-video" controls preload="metadata" data-media-msg-id="${safeId}" ${cachedUrl ? `data-loaded="true" src="${escAttr(cachedUrl)}"` : ''}></video>`;
+        } else if (msg.mediaType === 'document') {
+          mediaHtml = `<a class="wa-media-doc" data-media-msg-id="${safeId}" ${cachedUrl ? `data-loaded="true" href="${escAttr(cachedUrl)}" download="${escAttr(msg.fileName || 'documento')}"` : 'href="#"'}><i class="ti ti-file-download fs-5" aria-hidden="true"></i><span class="text-truncate">${esc(msg.fileName || 'Baixar documento')}</span></a>`;
+        }
+      }
+
+      let reactionsHtml = '';
+      if (item.reactions.length > 0) {
+        const grouped = new Map();
+        item.reactions.forEach(r => {
+          const prev = grouped.get(r.emoji) || { count: 0, tips: [] };
+          prev.count += 1;
+          prev.tips.push(`${r.author} (${r.time})`);
+          grouped.set(r.emoji, prev);
+        });
+        reactionsHtml = `
+          <div class="wa-reactions-row ${isMe ? 'justify-content-end' : 'justify-content-start'}">
+            ${Array.from(grouped.entries()).map(([emoji, g]) => `
+              <span class="wa-reaction-pill" title="${escAttr(g.tips.join(' • '))}">
+                <span>${esc(emoji)}</span>
+                ${g.count > 1 ? `<span class="text-muted fw-semibold" style="font-size:10px;">${g.count}</span>` : ''}
+              </span>
+            `).join('')}
+          </div>
+        `;
+      }
+
+      const bodyText = msg.hasMedia ? (msg.caption || '') : (msg.text || '');
 
       html += `
         <div class="d-flex mb-2 ${isMe ? 'justify-content-end' : 'justify-content-start'}">
-          <div class="message-bubble p-2 px-3 ${isMe ? 'wa-bubble-out' : 'wa-bubble-in'}" 
-               style="max-width: 72%; min-width: 110px; word-break: break-word;">
-            ${!isMe && msg.sender_name ? `<div class="fw-semibold mb-1 text-primary" style="font-size: 11px;">${esc(msg.sender_name)}</div>` : ''}
-            <div class="fs-2 mb-1" style="line-height: 1.45; white-space: pre-wrap;">${esc(msg.text)}</div>
-            <div class="text-end d-flex align-items-center justify-content-end ${isMe ? 'wa-bubble-out-meta' : 'wa-bubble-in-meta'}">
-              <span>${esc(msg.time || '')}</span>
-              ${checkIcon}
+          <div class="wa-bubble-wrap">
+            <div class="message-bubble p-2 px-3 ${isMe ? 'wa-bubble-out' : 'wa-bubble-in'}" style="word-break: break-word;">
+              ${!isMe && msg.sender_name ? `<div class="fw-semibold mb-1 text-primary" style="font-size: 11px;">${esc(msg.sender_name)}</div>` : ''}
+              ${mediaHtml}
+              ${bodyText ? `<div class="fs-2 mb-1" style="line-height: 1.45; white-space: pre-wrap;">${esc(bodyText)}</div>` : ''}
+              <div class="text-end d-flex align-items-center justify-content-end ${isMe ? 'wa-bubble-out-meta' : 'wa-bubble-in-meta'}">
+                <span>${esc(displayTime)}</span>
+                ${checkIcon}
+              </div>
             </div>
+            ${reactionsHtml}
           </div>
         </div>
       `;
     });
 
     container.innerHTML = html;
-    this.scrollToBottom();
+    this.hydrateMediaNodes(chat);
+    if (!fromPoll) {
+      this.scrollToBottom();
+    }
   }
 
   scrollToBottom() {
@@ -1872,6 +2274,10 @@ class WhatsAppManager {
 
     const chat = window.crmStore.getWhatsAppChatById(this.currentChatId);
     window.crmStore.sendWhatsAppMessage(this.currentChatId, text);
+
+    if (window.crmStore.markWhatsAppChatRead && chat) {
+      window.crmStore.markWhatsAppChatRead(this.getChatReadKey(chat), Date.now());
+    }
 
     if (chat && (chat.phone || chat.jid)) {
       this.sendRealWhatsAppMessage(chat.phone || '', text, chat.account_id || 'default', chat.jid || '').then(res => {
@@ -1909,6 +2315,45 @@ class WhatsAppManager {
     }
   }
 
+  renderMetaAdReferralCard(chat) {
+    const ref = chat && chat.referral;
+    if (!ref || (!ref.ctwaClid && !ref.metaAdId && !ref.metaHeadline && !ref.sourceUrl)) return '';
+    const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
+    const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
+    const safeUrl = window.mqSecurity ? window.mqSecurity.safeUrl : (u => u);
+    const link = ref.sourceUrl ? safeUrl(ref.sourceUrl, '') : '';
+
+    return `
+      <div class="wa-meta-ad-card mb-3">
+        <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+          <span class="fw-bold text-primary small d-inline-flex align-items-center gap-1">
+            <i class="ti ti-speakerphone" aria-hidden="true"></i> Anúncio Meta Ads
+          </span>
+          ${ref.ctwaClid ? `<span class="badge bg-primary text-white" style="font-size: 10px;" title="${escAttr(ref.ctwaClid)}">ctwa_clid</span>` : ''}
+        </div>
+        ${ref.metaHeadline ? `<div class="fw-semibold text-dark small mb-1">${esc(ref.metaHeadline)}</div>` : ''}
+        ${ref.metaAdId ? `<div class="text-muted" style="font-size: 11px;">Ad ID: <code>${esc(ref.metaAdId)}</code></div>` : ''}
+        ${link ? `<a href="${escAttr(link)}" target="_blank" rel="noopener noreferrer" class="small d-inline-flex align-items-center gap-1 mt-1"><i class="ti ti-external-link" aria-hidden="true"></i>Ver anúncio</a>` : ''}
+      </div>
+    `;
+  }
+
+  async loadGroupParticipantsPanel(chat) {
+    if (!chat || !this.isGroupChat(chat)) return;
+    const cacheKey = `${chat.account_id || 'default'}::${chat.jid}`;
+    const cached = this.groupDetailCache.get(cacheKey);
+    if (cached && Date.now() <= cached.expiresAt) return;
+
+    const acc = this.getAccountById(chat.account_id || 'default');
+    const detail = await this.fetchApi(`/api/whatsapp/group?accountId=${encodeURIComponent(chat.account_id || 'default')}&jid=${encodeURIComponent(chat.jid)}`, {}, acc);
+    if (detail && Array.isArray(detail.participants)) {
+      this.groupDetailCache.set(cacheKey, { data: detail, expiresAt: Date.now() + 5 * 60 * 1000 });
+      if (this.currentChatId === chat.id) {
+        this.renderLeadPanel(chat);
+      }
+    }
+  }
+
   renderLeadPanel(chat) {
     const panel = document.getElementById('chat-lead-panel');
     if (!panel) return;
@@ -1920,6 +2365,58 @@ class WhatsAppManager {
     const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
     const escAttr = window.mqSecurity ? window.mqSecurity.escapeAttr : esc;
     const safeUrl = window.mqSecurity ? window.mqSecurity.safeUrl : (u => u);
+    const metaAdCard = this.renderMetaAdReferralCard(chat);
+
+    if (this.isGroupChat(chat)) {
+      const cacheKey = `${chat.account_id || 'default'}::${chat.jid}`;
+      const cached = this.groupDetailCache.get(cacheKey);
+      const detail = cached && Date.now() <= cached.expiresAt ? cached.data : null;
+      if (!detail) {
+        this.loadGroupParticipantsPanel(chat);
+      }
+      const allLeads = window.crmStore.getLeads({ ignoreScope: true });
+      const participants = detail ? detail.participants : [];
+
+      panel.innerHTML = `
+        <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between">
+          <h6 class="mb-0 fw-bold fs-3 text-dark">
+            <i class="ti ti-users me-1 text-primary" aria-hidden="true"></i> Grupo WhatsApp
+          </h6>
+          <span class="badge bg-light-info text-info">${detail ? detail.participantsCount : (chat.participants_count || 0)} membros</span>
+        </div>
+        <div class="p-3 overflow-auto" style="max-height: calc(100dvh - 220px);">
+          <h6 class="fw-bold text-dark mb-1">${esc(detail?.subject || chat.name)}</h6>
+          ${detail?.description ? `<p class="text-muted small mb-3">${esc(detail.description)}</p>` : '<p class="text-muted small mb-3">Integrantes sincronizados deste grupo.</p>'}
+          ${!detail ? `<div class="text-center py-3 text-muted small"><div class="spinner-border spinner-border-sm text-primary me-1" role="status"></div>Carregando integrantes...</div>` : `
+            <div class="list-group list-group-flush border rounded">
+              ${participants.map(p => {
+                const last8 = (p.phone || '').replace(/\D/g, '').slice(-8);
+                const crmMatch = last8 ? allLeads.find(l => (l.phone || '').replace(/\D/g, '').endsWith(last8)) : null;
+                return `
+                  <div class="list-group-item d-flex align-items-center justify-content-between gap-2 py-2 px-2">
+                    <div class="min-w-0">
+                      <div class="d-flex align-items-center gap-1 flex-wrap">
+                        <span class="fw-semibold text-dark small text-truncate">${esc(p.name || p.phone || 'Participante')}</span>
+                        ${p.admin ? `<span class="badge bg-light-success text-success" style="font-size: 9px;">Admin</span>` : ''}
+                        ${crmMatch ? `<span class="badge bg-light-primary text-primary" style="font-size: 9px;">CRM</span>` : ''}
+                      </div>
+                      <small class="text-muted d-block" style="font-size: 11px;">${esc(p.phone || 'LID sem número')}</small>
+                    </div>
+                    ${p.phone ? `
+                      <button type="button" class="btn btn-sm btn-outline-primary py-0 px-2 flex-shrink-0" title="Abrir conversa privada"
+                              onclick="window.whatsAppManager.startChatWithNumber('${escAttr(p.phone)}', '${escAttr(p.name || '')}', '', false, ${crmMatch ? `'${escAttr(crmMatch.id)}'` : 'null'}, '${escAttr(chat.account_id || 'default')}')">
+                        <i class="ti ti-message-circle" aria-hidden="true"></i>
+                      </button>
+                    ` : ''}
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          `}
+        </div>
+      `;
+      return;
+    }
 
     if (lead) {
       const stages = window.crmStore.getStages();
@@ -1939,6 +2436,7 @@ class WhatsAppManager {
         </div>
 
         <div class="p-3 overflow-auto" style="max-height: calc(100dvh - 220px);">
+          ${metaAdCard}
           <div class="text-center mb-3">
             <img src="${avatarSrc}" alt="" width="64" height="64" class="rounded-circle shadow-sm mb-2 object-fit-cover" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
             <h6 class="mb-0 fw-bold fs-4">${esc(lead.name)}</h6>
@@ -2026,6 +2524,7 @@ class WhatsAppManager {
         </div>
 
         <div class="p-4 text-center">
+          ${metaAdCard}
           <div class="bg-light-primary text-primary rounded-circle p-3 d-inline-flex mb-3" aria-hidden="true">
             <i class="ti ti-user-plus fs-7"></i>
           </div>
