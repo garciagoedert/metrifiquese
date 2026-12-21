@@ -257,17 +257,20 @@ class WhatsAppManager {
     const replies = window.crmStore.getWhatsAppQuickReplies();
 
     bar.innerHTML = `
-      <span class="text-muted fw-bold d-inline-flex align-items-center gap-1 flex-shrink-0" style="font-size: 11px;">
-        <i class="ti ti-bolt text-warning" aria-hidden="true"></i> Rápidas:
-      </span>
-      ${replies.map(r => `
-        <button type="button" class="wa-quick-chip" data-quick-template="${escAttr(r.text)}" title="${escAttr(r.text)}">
-          ${esc(r.label)}
+      <div class="d-flex align-items-center justify-content-between px-2 py-1 mb-1 border-bottom">
+        <span class="fw-bold text-dark d-inline-flex align-items-center gap-1" style="font-size: 12px;">
+          <i class="ti ti-bolt text-warning" aria-hidden="true"></i> Respostas rápidas
+        </span>
+        <button type="button" class="btn btn-sm btn-link text-primary text-decoration-none p-0 fw-semibold" style="font-size: 11px;" onclick="window.whatsAppManager.manageQuickReplies()">
+          <i class="ti ti-plus" aria-hidden="true"></i> Nova
+        </button>
+      </div>
+      ${replies.length === 0 ? '<div class="text-muted small text-center py-2">Nenhuma resposta cadastrada.</div>' : replies.map(r => `
+        <button type="button" class="wa-quick-popover-item" role="menuitem" data-quick-template="${escAttr(r.text)}">
+          <div class="fw-semibold" style="font-size: 12px;">${esc(r.label)}</div>
+          <div class="text-muted text-truncate" style="font-size: 11px;">${esc(r.text)}</div>
         </button>
       `).join('')}
-      <button type="button" class="wa-quick-chip border-dashed text-muted" onclick="window.whatsAppManager.manageQuickReplies()" title="Adicionar ou editar respostas rápidas" aria-label="Adicionar resposta rápida">
-        <i class="ti ti-plus" aria-hidden="true"></i>
-      </button>
     `;
 
     const msgInput = document.getElementById('chat-message-input');
@@ -275,12 +278,41 @@ class WhatsAppManager {
       item.addEventListener('click', (e) => {
         e.preventDefault();
         const text = item.getAttribute('data-quick-template');
+        this.closeQuickRepliesMenu();
         if (msgInput && text) {
           msgInput.value = text;
           msgInput.focus();
         }
       });
     });
+
+    if (!this._quickMenuOutsideBound) {
+      this._quickMenuOutsideBound = true;
+      document.addEventListener('click', (e) => {
+        const menu = document.getElementById('wa-quick-replies-bar');
+        const toggle = document.getElementById('wa-quick-replies-toggle');
+        if (!menu || menu.classList.contains('d-none')) return;
+        if (!menu.contains(e.target) && (!toggle || !toggle.contains(e.target))) {
+          this.closeQuickRepliesMenu();
+        }
+      });
+    }
+  }
+
+  toggleQuickRepliesMenu(event) {
+    if (event) event.stopPropagation();
+    const bar = document.getElementById('wa-quick-replies-bar');
+    const btn = document.getElementById('wa-quick-replies-toggle');
+    if (!bar) return;
+    const isHidden = bar.classList.toggle('d-none');
+    if (btn) btn.setAttribute('aria-expanded', String(!isHidden));
+  }
+
+  closeQuickRepliesMenu() {
+    const bar = document.getElementById('wa-quick-replies-bar');
+    const btn = document.getElementById('wa-quick-replies-toggle');
+    if (bar) bar.classList.add('d-none');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
   }
 
   async manageQuickReplies() {
@@ -319,6 +351,27 @@ class WhatsAppManager {
     if (dStr === nowStr) return timePart;
     const dayMonth = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, day: '2-digit', month: '2-digit' }).format(d);
     return `${dayMonth} ${timePart}`;
+  }
+
+  formatClockOnly(ts, fallback = '') {
+    if (!ts) return fallback || '';
+    const d = new Date(Number(ts));
+    if (Number.isNaN(d.getTime())) return fallback || '';
+    return new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit' }).format(d);
+  }
+
+  getDaySeparatorLabel(ts) {
+    if (!ts) return '';
+    const d = new Date(Number(ts));
+    if (Number.isNaN(d.getTime())) return '';
+    const tz = 'America/Sao_Paulo';
+    const fmt = new Intl.DateTimeFormat('pt-BR', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+    const dKey = fmt.format(d);
+    const todayKey = fmt.format(new Date());
+    if (dKey === todayKey) return 'Hoje';
+    const yesterday = new Date(Date.now() - 86400000);
+    if (dKey === fmt.format(yesterday)) return 'Ontem';
+    return new Intl.DateTimeFormat('pt-BR', { timeZone: tz, day: '2-digit', month: '2-digit', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }).format(d);
   }
 
   getChatReadKey(chat) {
@@ -578,11 +631,11 @@ class WhatsAppManager {
     const titleEl = document.getElementById('wa-active-channel-title');
     if (!titleEl) return;
     if (this.activeAccountFilter === 'all') {
-      titleEl.textContent = 'Todos os Canais';
+      titleEl.textContent = 'Conversas';
       return;
     }
     const acc = this.getAccountById(this.activeAccountFilter);
-    titleEl.textContent = acc ? acc.label : 'WhatsApp';
+    titleEl.textContent = acc ? acc.label : 'Conversas';
   }
 
   refreshConfigUI() {
@@ -598,32 +651,29 @@ class WhatsAppManager {
     const phoneInfo = document.getElementById('whatsapp-phone-info');
 
     if (statusPill && statusText && statusIcon) {
-      if (connectedAccounts.length > 1) {
+      if (connectedAccounts.length > 0) {
         statusPill.className = 'badge bg-success-subtle text-success border px-2 px-md-3 py-2 d-inline-flex align-items-center gap-2 cursor-pointer';
         statusIcon.className = 'ti ti-circle-filled text-success fs-3';
-        statusText.textContent = `${connectedAccounts.length} WhatsApps Online`;
-      } else if (connectedAccounts.length === 1) {
-        const active = connectedAccounts[0];
-        statusPill.className = 'badge bg-success-subtle text-success border px-2 px-md-3 py-2 d-inline-flex align-items-center gap-2 cursor-pointer';
-        statusIcon.className = 'ti ti-circle-filled text-success fs-3';
-        statusText.textContent = `${active.label}: ${active.phone_number || 'Online'}`;
+        statusText.textContent = connectedAccounts.length > 1
+          ? `${connectedAccounts.length} conectados`
+          : 'Conectado';
       } else if (pendingAccounts.length > 0) {
         statusPill.className = 'badge bg-light-warning border px-2 px-md-3 py-2 d-inline-flex align-items-center gap-2 cursor-pointer';
         statusIcon.className = 'ti ti-refresh fs-3 spin-animate';
-        statusText.textContent = 'Aguardando QR Code';
+        statusText.textContent = 'Aguardando QR';
       } else {
         statusPill.className = 'badge bg-light-danger text-danger border px-2 px-md-3 py-2 d-inline-flex align-items-center gap-2 cursor-pointer';
         statusIcon.className = 'ti ti-circle-filled text-danger fs-3';
-        statusText.textContent = 'WhatsApp Desconectado';
+        statusText.textContent = 'Desconectado';
       }
     }
 
     if (connectBtn) {
       if (connectedAccounts.length > 0) {
-        connectBtn.innerHTML = '<i class="ti ti-plug-connected fs-5" aria-hidden="true"></i> <span class="d-none d-md-inline">Gerenciar Canais</span>';
+        connectBtn.innerHTML = '<i class="ti ti-plug-connected fs-5" aria-hidden="true"></i> <span class="d-none d-md-inline">Canais</span>';
         connectBtn.className = 'btn btn-sm btn-outline-secondary d-flex align-items-center gap-1';
       } else {
-        connectBtn.innerHTML = '<i class="ti ti-qrcode fs-5" aria-hidden="true"></i> <span class="d-none d-md-inline">Conectar WhatsApp</span>';
+        connectBtn.innerHTML = '<i class="ti ti-qrcode fs-5" aria-hidden="true"></i> <span class="d-none d-md-inline">Conectar</span>';
         connectBtn.className = 'btn btn-sm btn-primary d-flex align-items-center gap-1 shadow-sm';
       }
     }
@@ -1802,25 +1852,14 @@ class WhatsAppManager {
       const isLead = !!chat.lead_id;
       const isVirtual = !!chat.is_virtual;
       const chatAcc = accounts.find(a => a.id === (chat.account_id || 'default'));
-      const safeAccColor = chatAcc && /^#[0-9a-fA-F]{6}$/.test(chatAcc.color || '') ? chatAcc.color : '#143E2B';
+      const safeAccColor = chatAcc && /^#[0-9a-fA-F]{6}$/.test(chatAcc.color || '') ? chatAcc.color : '#16a34a';
 
-      const unreadBadge = chat.unread_count > 0
-        ? `<span class="badge bg-primary rounded-pill px-2 py-1 fs-1">${Number(chat.unread_count)}</span>`
+      const unreadCount = Number(chat.unread_count) || 0;
+      const unreadBadge = unreadCount > 0
+        ? `<span class="badge bg-primary rounded-pill flex-shrink-0 ms-2" style="font-size: 10px; min-width: 20px; padding: 3px 6px;">${unreadCount > 99 ? '99+' : unreadCount}</span>`
         : '';
 
       const isGrp = this.isGroupChat(chat);
-      const leadTag = isVirtual
-        ? `<span class="badge bg-light-success text-success" style="font-size: 10px;"><i class="ti ti-plus me-1" aria-hidden="true"></i>Iniciar</span>`
-        : isGrp
-          ? `<span class="badge bg-light-info text-info" style="font-size: 10px;"><i class="ti ti-users me-1" aria-hidden="true"></i>Grupo</span>`
-          : isLead
-            ? `<span class="badge bg-light-primary text-primary" style="font-size: 10px;">Lead CRM</span>`
-            : `<span class="badge bg-light text-muted border" style="font-size: 10px;">Contato</span>`;
-
-      const channelChip = showChannelChips && chatAcc
-        ? `<span class="wa-channel-chip text-truncate" title="Canal: ${escAttr(chatAcc.label)}"><span class="wa-status-dot" style="width:6px;height:6px;background-color:${safeAccColor};" aria-hidden="true"></span><span class="text-truncate">${esc(chatAcc.label)}</span></span>`
-        : '';
-
       const clickHandler = isVirtual
         ? `window.whatsAppManager.startChatWithLead('${escAttr(chat.lead_id)}')`
         : `window.whatsAppManager.selectChat('${escAttr(chat.id)}')`;
@@ -1828,27 +1867,32 @@ class WhatsAppManager {
       const avatarSrc = escAttr(safeUrl(chat.avatar, '../assets/images/profile/user-1.jpg'));
       const previewText = chat.last_message || (isGrp ? `Grupo${chat.participants_count ? ` • ${chat.participants_count} participantes` : ''}` : 'Nenhuma mensagem');
       const displayTime = this.formatLocalTime(this.getChatSortTimestamp(chat), chat.last_message_time || '');
+      const dotTitle = showChannelChips && chatAcc ? `Canal: ${chatAcc.label}` : '';
+      const miniBadge = isGrp
+        ? `<i class="ti ti-users text-info flex-shrink-0" style="font-size: 12px;" title="Grupo" aria-hidden="true"></i>`
+        : isLead
+          ? `<i class="ti ti-circle-check-filled text-primary flex-shrink-0" style="font-size: 12px;" title="Lead vinculado no CRM" aria-hidden="true"></i>`
+          : '';
 
       return `
-        <button type="button" class="wa-chat-item ${isSelected ? 'is-selected' : ''}" onclick="${clickHandler}">
+        <button type="button" class="wa-chat-item ${isSelected ? 'is-selected' : ''}" onclick="${clickHandler}" ${dotTitle ? `title="${escAttr(dotTitle)}"` : ''}>
           <div class="wa-chat-item-row">
             <div class="position-relative flex-shrink-0">
-              <img src="${avatarSrc}" width="44" height="44" class="rounded-circle object-fit-cover shadow-sm" alt="" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
-              <span class="position-absolute bottom-0 end-0 p-1 ${isVirtual ? 'bg-secondary' : 'bg-success'} border border-white rounded-circle" aria-hidden="true"></span>
+              <img src="${avatarSrc}" width="42" height="42" class="rounded-circle object-fit-cover" alt="" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
+              ${showChannelChips && chatAcc ? `<span class="position-absolute bottom-0 end-0 rounded-circle border border-2 border-white" style="width: 11px; height: 11px; background-color: ${safeAccColor};" aria-hidden="true"></span>` : ''}
             </div>
             <div class="wa-chat-item-body">
               <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
-                <h6 class="mb-0 fw-semibold text-truncate fs-3 text-dark">${esc(chat.name)}</h6>
-                <span class="text-muted flex-shrink-0" style="font-size: 11px;">${esc(displayTime)}</span>
-              </div>
-              <p class="mb-1 text-muted fs-2 wa-chat-item-preview">
-                ${esc(previewText)}
-              </p>
-              <div class="d-flex align-items-center justify-content-between gap-1">
                 <div class="d-flex align-items-center gap-1 min-w-0">
-                  ${leadTag}
-                  ${channelChip}
+                  <h6 class="mb-0 ${unreadCount > 0 ? 'fw-bold' : 'fw-semibold'} text-truncate fs-3 text-dark">${esc(chat.name)}</h6>
+                  ${miniBadge}
                 </div>
+                <span class="${unreadCount > 0 ? 'text-primary fw-semibold' : 'text-muted'} flex-shrink-0" style="font-size: 11px;">${esc(displayTime)}</span>
+              </div>
+              <div class="d-flex align-items-center justify-content-between gap-1">
+                <p class="mb-0 ${unreadCount > 0 ? 'text-dark fw-medium' : 'text-muted'} fs-2 wa-chat-item-preview">
+                  ${esc(previewText)}
+                </p>
                 ${unreadBadge}
               </div>
             </div>
@@ -1906,25 +1950,20 @@ class WhatsAppManager {
   }
 
   updateComposerIndicator(chat) {
+    const input = document.getElementById('chat-message-input');
     const indicator = document.getElementById('wa-composer-channel-indicator');
-    if (!indicator) return;
-    const accounts = this.getAccounts();
-    if (!chat || accounts.length <= 1) {
+    if (indicator) {
       indicator.classList.add('d-none');
       indicator.classList.remove('d-flex');
+    }
+    if (!input) return;
+    const accounts = this.getAccounts();
+    if (!chat || accounts.length <= 1) {
+      input.placeholder = 'Digite uma mensagem (Enter envia, Shift+Enter quebra linha)...';
       return;
     }
-
     const acc = this.getAccountById(chat.account_id || 'default');
-    const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
-    const safeColor = acc && /^#[0-9a-fA-F]{6}$/.test(acc.color || '') ? acc.color : '#143E2B';
-
-    indicator.classList.remove('d-none');
-    indicator.classList.add('d-flex');
-    indicator.innerHTML = `
-      <span class="wa-status-dot" style="width:7px;height:7px;background-color:${safeColor};" aria-hidden="true"></span>
-      <span>Respondendo via <strong>${esc(acc ? acc.label : 'WhatsApp Principal')}</strong>${acc?.phone_number ? ` (${esc(acc.phone_number)})` : ''}</span>
-    `;
+    input.placeholder = `Responder via ${acc ? acc.label : 'WhatsApp'} (Enter envia)...`;
   }
 
   renderEmptyThreadState() {
@@ -1986,50 +2025,49 @@ class WhatsAppManager {
     const safeAccColor = chatAcc && /^#[0-9a-fA-F]{6}$/.test(chatAcc.color || '') ? chatAcc.color : '#143E2B';
 
     headerEl.innerHTML = `
-      <div class="d-flex align-items-center justify-content-between w-100 p-3 border-bottom bg-white">
+      <div class="d-flex align-items-center justify-content-between w-100 px-3 py-2 border-bottom bg-white" style="min-height: 60px;">
         <div class="d-flex align-items-center gap-2 gap-md-3 min-w-0">
           <button type="button" class="btn btn-sm btn-light d-md-none flex-shrink-0" onclick="window.whatsAppManager.closeMobileChat()" aria-label="Voltar para a lista de conversas">
             <i class="ti ti-arrow-left fs-5" aria-hidden="true"></i>
           </button>
-          <div class="position-relative flex-shrink-0">
-            <img src="${avatarSrc}" alt="" width="42" height="42" class="rounded-circle object-fit-cover shadow-sm" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
-            <span class="position-absolute bottom-0 end-0 p-1 bg-success border border-white rounded-circle" aria-hidden="true"></span>
-          </div>
+          <img src="${avatarSrc}" alt="" width="38" height="38" class="rounded-circle object-fit-cover flex-shrink-0" referrerpolicy="no-referrer" onerror="this.src='../assets/images/profile/user-1.jpg'">
           <div class="min-w-0">
-            <div class="d-flex align-items-center gap-2 flex-wrap">
+            <div class="d-flex align-items-center gap-2">
               <h6 class="mb-0 fw-bold fs-3 text-dark text-truncate">${esc(chat.name)}</h6>
-              ${isLead ? '<span class="badge bg-light-success text-success d-none d-sm-inline-flex align-items-center" style="font-size: 11px;"><i class="ti ti-check me-1" aria-hidden="true"></i>Lead Sincronizado</span>' : ''}
-              ${accounts.length > 1 && chatAcc ? `<span class="wa-channel-chip d-none d-sm-inline-flex"><span class="wa-status-dot" style="width:6px;height:6px;background-color:${safeAccColor};" aria-hidden="true"></span>via ${esc(chatAcc.label)}</span>` : ''}
+              ${isLead ? '<i class="ti ti-circle-check-filled text-primary flex-shrink-0" style="font-size: 14px;" title="Lead sincronizado no CRM"></i>' : ''}
             </div>
-            <p class="mb-0 text-muted fs-2 text-truncate">
-              <i class="ti ti-phone me-1" aria-hidden="true"></i>${esc(chat.phone || 'Contato WhatsApp (LID)')} 
-              <span class="mx-1">•</span> 
-              <span class="text-success fw-semibold"><i class="ti ti-point-filled" aria-hidden="true"></i>WhatsApp ativo</span>
+            <p class="mb-0 text-muted text-truncate" style="font-size: 12px;">
+              ${esc(chat.phone || (this.isGroupChat(chat) ? `Grupo • ${chat.participants_count || 0} participantes` : 'WhatsApp (LID)'))}${accounts.length > 1 && chatAcc ? ` · <span style="color:${safeAccColor}; font-weight: 600;">${esc(chatAcc.label)}</span>` : ''}
             </p>
           </div>
         </div>
 
-        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+        <div class="d-flex align-items-center gap-1 flex-shrink-0">
           ${!this.isGroupChat(chat) && cleanWaDigits ? `
-            <a class="btn btn-sm btn-outline-secondary d-none d-md-flex align-items-center gap-1" 
-               title="Abrir no WhatsApp Web Oficial"
+            <a class="btn btn-sm btn-light text-secondary d-none d-md-inline-flex align-items-center justify-content-center"
+               style="width: 34px; height: 34px; border-radius: 8px;"
+               title="Abrir no WhatsApp Web"
+               aria-label="Abrir no WhatsApp Web"
                href="https://wa.me/${encodeURIComponent(cleanWaDigits)}"
                target="_blank"
                rel="noopener noreferrer">
-              <i class="ti ti-external-link" aria-hidden="true"></i>
-              <span class="d-none d-lg-inline">Abrir Externo</span>
+              <i class="ti ti-external-link fs-5" aria-hidden="true"></i>
             </a>
           ` : ''}
           
-          <button type="button" class="btn btn-sm btn-light-primary text-primary d-flex align-items-center gap-1"
+          <button type="button" class="btn btn-sm btn-light-primary text-primary d-inline-flex align-items-center justify-content-center gap-1 px-2"
+                  style="height: 34px; border-radius: 8px;"
+                  title="${this.isGroupChat(chat) ? 'Ver integrantes do grupo' : (isLead ? 'Abrir ficha do Lead' : 'Cadastrar como Lead no CRM')}"
+                  aria-label="${this.isGroupChat(chat) ? 'Ver integrantes' : (isLead ? 'Ver Lead' : 'Cadastrar Lead')}"
                   onclick="window.whatsAppManager.toggleLeadDrawer()">
-            <i class="ti ${this.isGroupChat(chat) ? 'ti-users' : 'ti-user-check'}" aria-hidden="true"></i>
-            <span class="d-none d-sm-inline">${this.isGroupChat(chat) ? 'Integrantes' : (isLead ? 'Ver Lead' : 'Cadastrar Lead')}</span>
+            <i class="ti ${this.isGroupChat(chat) ? 'ti-users' : (isLead ? 'ti-id' : 'ti-user-plus')} fs-5" aria-hidden="true"></i>
+            <span class="d-none d-lg-inline" style="font-size: 12px; font-weight: 600;">${this.isGroupChat(chat) ? 'Grupo' : (isLead ? 'Lead' : 'Criar Lead')}</span>
           </button>
 
-          <button type="button" class="btn btn-sm btn-light text-secondary d-none d-md-inline-flex align-items-center justify-content-center px-2"
+          <button type="button" class="btn btn-sm btn-light text-secondary d-none d-md-inline-flex align-items-center justify-content-center"
+                  style="width: 34px; height: 34px; border-radius: 8px;"
                   onclick="window.whatsAppManager.closeActiveChat()" title="Fechar conversa (Esc)" aria-label="Fechar conversa">
-            <i class="ti ti-x fs-4" aria-hidden="true"></i>
+            <i class="ti ti-x fs-5" aria-hidden="true"></i>
           </button>
         </div>
       </div>
@@ -2160,13 +2198,9 @@ class WhatsAppManager {
       }
     });
 
-    let html = `
-      <div class="text-center my-3">
-        <span class="badge bg-white text-muted shadow-sm px-3 py-1 fw-normal border" style="font-size: 11px;">
-          <i class="ti ti-lock me-1" aria-hidden="true"></i> Mensagens protegidas de ponta a ponta pelo WhatsApp
-        </span>
-      </div>
-    `;
+    const isGroup = this.isGroupChat(chat);
+    let html = '';
+    let lastDayLabel = '';
 
     items.forEach(item => {
       if (item.type === 'standalone_reaction') {
@@ -2182,8 +2216,14 @@ class WhatsAppManager {
       }
 
       const msg = item.msg;
+      const dayLabel = this.getDaySeparatorLabel(msg.timestamp);
+      if (dayLabel && dayLabel !== lastDayLabel) {
+        lastDayLabel = dayLabel;
+        html += `<div class="wa-day-separator"><span>${esc(dayLabel)}</span></div>`;
+      }
+
       const isMe = msg.from_me;
-      const displayTime = this.formatLocalTime(msg.timestamp, msg.time || '');
+      const displayTime = this.formatClockOnly(msg.timestamp, msg.time || '');
       const statusTitle = msg.status === 'failed' ? 'Falha no envio' : 'Entregue e Lida';
       const checkIcon = isMe
         ? (msg.status === 'failed'
@@ -2232,13 +2272,13 @@ class WhatsAppManager {
       const bodyText = msg.hasMedia ? (msg.caption || '') : (msg.text || '');
 
       html += `
-        <div class="d-flex mb-2 ${isMe ? 'justify-content-end' : 'justify-content-start'}">
+        <div class="d-flex mb-1 ${isMe ? 'justify-content-end' : 'justify-content-start'}">
           <div class="wa-bubble-wrap">
-            <div class="message-bubble p-2 px-3 ${isMe ? 'wa-bubble-out' : 'wa-bubble-in'}" style="word-break: break-word;">
-              ${!isMe && msg.sender_name ? `<div class="fw-semibold mb-1 text-primary" style="font-size: 11px;">${esc(msg.sender_name)}</div>` : ''}
+            <div class="message-bubble py-2 px-3 ${isMe ? 'wa-bubble-out' : 'wa-bubble-in'}" style="word-break: break-word;">
+              ${isGroup && !isMe && msg.sender_name ? `<div class="fw-semibold mb-1 text-primary" style="font-size: 11px;">${esc(msg.sender_name)}</div>` : ''}
               ${mediaHtml}
-              ${bodyText ? `<div class="fs-2 mb-1" style="line-height: 1.45; white-space: pre-wrap;">${esc(bodyText)}</div>` : ''}
-              <div class="text-end d-flex align-items-center justify-content-end ${isMe ? 'wa-bubble-out-meta' : 'wa-bubble-in-meta'}">
+              ${bodyText ? `<div class="fs-2" style="line-height: 1.42; white-space: pre-wrap;">${esc(bodyText)}</div>` : ''}
+              <div class="text-end d-flex align-items-center justify-content-end mt-1 ${isMe ? 'wa-bubble-out-meta' : 'wa-bubble-in-meta'}">
                 <span>${esc(displayTime)}</span>
                 ${checkIcon}
               </div>
@@ -2378,11 +2418,16 @@ class WhatsAppManager {
       const participants = detail ? detail.participants : [];
 
       panel.innerHTML = `
-        <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between">
+        <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between gap-2">
           <h6 class="mb-0 fw-bold fs-3 text-dark">
-            <i class="ti ti-users me-1 text-primary" aria-hidden="true"></i> Grupo WhatsApp
+            <i class="ti ti-users me-1 text-primary" aria-hidden="true"></i> Grupo
           </h6>
-          <span class="badge bg-light-info text-info">${detail ? detail.participantsCount : (chat.participants_count || 0)} membros</span>
+          <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-light-info text-info">${detail ? detail.participantsCount : (chat.participants_count || 0)} membros</span>
+            <button type="button" class="btn btn-sm btn-light p-1 lh-1" onclick="window.whatsAppManager.toggleLeadDrawer()" aria-label="Fechar painel">
+              <i class="ti ti-x fs-4" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
         <div class="p-3 overflow-auto" style="max-height: calc(100dvh - 220px);">
           <h6 class="fw-bold text-dark mb-1">${esc(detail?.subject || chat.name)}</h6>
@@ -2428,11 +2473,16 @@ class WhatsAppManager {
       const createdFmt = new Date(lead.created_at).toLocaleDateString('pt-BR');
 
       panel.innerHTML = `
-        <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between">
+        <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between gap-2">
           <h6 class="mb-0 fw-bold fs-3 text-dark">
             <i class="ti ti-id me-1 text-primary" aria-hidden="true"></i> Lead Vinculado
           </h6>
-          <span class="badge bg-primary px-2 py-1">${esc(lead.lifecycle_stage ? lead.lifecycle_stage.toUpperCase() : 'LEAD')}</span>
+          <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-primary px-2 py-1">${esc(lead.lifecycle_stage ? lead.lifecycle_stage.toUpperCase() : 'LEAD')}</span>
+            <button type="button" class="btn btn-sm btn-light p-1 lh-1" onclick="window.whatsAppManager.toggleLeadDrawer()" aria-label="Fechar painel">
+              <i class="ti ti-x fs-4" aria-hidden="true"></i>
+            </button>
+          </div>
         </div>
 
         <div class="p-3 overflow-auto" style="max-height: calc(100dvh - 220px);">
@@ -2480,12 +2530,6 @@ class WhatsAppManager {
               <span class="text-muted">Entrada / Cad.:</span>
               <span class="fw-semibold text-dark">${esc(entryFmt)} <small class="text-muted">(${esc(createdFmt)})</small></span>
             </div>
-            ${accounts.length > 1 && chatAcc ? `
-              <div class="list-group-item d-flex justify-content-between py-2">
-                <span class="text-muted">Canal:</span>
-                <span class="fw-semibold text-dark">${esc(chatAcc.label)}</span>
-              </div>
-            ` : ''}
           </div>
 
           <div class="d-grid gap-2">
@@ -2516,11 +2560,13 @@ class WhatsAppManager {
       `;
     } else {
       panel.innerHTML = `
-        <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between">
+        <div class="p-3 border-bottom bg-light d-flex align-items-center justify-content-between gap-2">
           <h6 class="mb-0 fw-bold fs-3 text-dark">
-            <i class="ti ti-user-plus me-1 text-primary" aria-hidden="true"></i> Contato Não Cadastrado
+            <i class="ti ti-user-plus me-1 text-primary" aria-hidden="true"></i> Novo Contato
           </h6>
-          ${accounts.length > 1 && chatAcc ? `<span class="wa-channel-chip">${esc(chatAcc.label)}</span>` : ''}
+          <button type="button" class="btn btn-sm btn-light p-1 lh-1" onclick="window.whatsAppManager.toggleLeadDrawer()" aria-label="Fechar painel">
+            <i class="ti ti-x fs-4" aria-hidden="true"></i>
+          </button>
         </div>
 
         <div class="p-4 text-center">

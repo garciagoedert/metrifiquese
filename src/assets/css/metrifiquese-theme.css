@@ -1675,7 +1675,7 @@ dialog.mq-dialog::backdrop {
   border: 0;
   border-bottom: 1px solid var(--mq-border);
   border-inline-start: 3px solid transparent;
-  padding: 0.85rem 1rem;
+  padding: 0.7rem 0.9rem;
   background: transparent;
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
@@ -1725,30 +1725,45 @@ dialog.mq-dialog::backdrop {
   max-inline-size: 130px;
 }
 
-/* Material UI Chat Bubbles */
+/* Clean soft chat bubbles */
 .wa-bubble-out {
-  background-color: var(--theme-primary);
-  color: var(--theme-primary-fg);
-  border-radius: 16px 16px 4px 16px;
-  box-shadow: var(--mq-elev-1);
+  background-color: #d9fdd3;
+  color: #111b21;
+  border: 1px solid rgba(20, 62, 43, 0.08);
+  border-radius: 14px 14px 4px 14px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
 }
 
 .wa-bubble-out-meta {
-  color: rgba(255, 255, 255, 0.78);
+  color: rgba(17, 27, 33, 0.58);
   font-size: 10px;
 }
 
 .wa-bubble-out-check {
-  color: #86EFAC;
+  color: #0284c7;
   font-size: 13px;
+}
+
+:root[data-theme="dark"] .wa-bubble-out {
+  background-color: #005c4b;
+  color: #e9edef;
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+:root[data-theme="dark"] .wa-bubble-out-meta {
+  color: rgba(233, 237, 239, 0.68);
+}
+
+:root[data-theme="dark"] .wa-bubble-out-check {
+  color: #53bdeb;
 }
 
 .wa-bubble-in {
   background-color: var(--mq-surface);
   color: var(--mq-heading);
   border: 1px solid var(--mq-border);
-  border-radius: 16px 16px 16px 4px;
-  box-shadow: var(--mq-elev-1);
+  border-radius: 14px 14px 14px 4px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
 .wa-bubble-in-meta {

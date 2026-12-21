@@ -13,6 +13,138 @@
   <link rel="stylesheet" href="../assets/css/styles.min.css" />
   <link rel="stylesheet" href="../assets/css/metrifiquese-theme.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
+
+  <style>
+    /* ===== Ações da tabela de empresas ===== */
+    .tenant-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      flex-wrap: nowrap;
+    }
+    .tenant-actions .ta-btn {
+      height: 36px;
+      padding: 0 14px;
+      border-radius: 10px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1;
+      white-space: nowrap;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--mq-text, #334155);
+      cursor: pointer;
+      transition: background-color .15s ease, border-color .15s ease, color .15s ease, transform .15s ease;
+    }
+    .tenant-actions .ta-btn i { font-size: 17px; }
+    .tenant-actions .ta-btn:active { transform: translateY(1px); }
+    .tenant-actions .ta-btn:focus-visible { outline: 2px solid var(--theme-primary); outline-offset: 2px; }
+    .tenant-actions .ta-primary { background: var(--theme-primary); color: #fff; }
+    .tenant-actions .ta-primary:hover { background: var(--theme-primary-hover, var(--theme-primary)); filter: brightness(1.08); }
+    .tenant-actions .ta-outline { border-color: var(--mq-border, #E2E8F0); background: var(--mq-surface, #fff); color: var(--mq-heading, #0F172A); }
+    .tenant-actions .ta-outline:hover { border-color: var(--theme-primary); background: var(--theme-primary-soft); }
+    .tenant-actions .ta-count {
+      min-width: 20px; height: 20px; padding: 0 6px;
+      border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+      font-size: 11px; font-weight: 700;
+      background: var(--theme-primary-soft); color: var(--theme-primary-text, var(--theme-primary));
+    }
+    .tenant-actions .ta-divider { width: 1px; height: 22px; background: var(--mq-border, #E2E8F0); margin: 0 2px; }
+    .tenant-actions .ta-icon { width: 36px; padding: 0; }
+    .tenant-actions .ta-neutral { color: var(--mq-muted, #64748B); }
+    .tenant-actions .ta-neutral:hover { background: var(--mq-surface-subtle, #F1F5F9); color: var(--mq-heading, #0F172A); }
+    .tenant-actions .ta-whats { color: #16a34a; }
+    .tenant-actions .ta-whats:hover { background: rgba(22, 163, 74, .12); }
+    .tenant-actions .ta-danger { color: var(--bs-danger, #dc2626); }
+    .tenant-actions .ta-danger:hover { background: rgba(220, 38, 38, .1); }
+    .tenant-actions .ta-spacer { width: 36px; height: 36px; display: inline-block; }
+    @media (max-width: 991.98px) {
+      .tenant-actions { flex-wrap: wrap; justify-content: flex-start; }
+      .tenant-actions .ta-spacer { display: none; }
+    }
+
+    /* ===== Painel lateral (side sheet) com <dialog> nativo ===== */
+    .mq-sheet {
+      --sheet-duration: .3s;
+      position: fixed;
+      inset: 0 0 0 auto;
+      margin: 0;
+      padding: 0;
+      width: min(520px, 100vw);
+      max-width: 100vw;
+      height: 100dvh;
+      max-height: 100dvh;
+      border: 0;
+      border-left: 1px solid var(--mq-border, #E2E8F0);
+      background: var(--mq-surface, #fff);
+      color: var(--mq-text, #334155);
+      box-shadow: var(--mq-elev-4, -24px 0 48px rgba(15, 23, 42, .18));
+      overflow: hidden;
+      transform: translateX(100%);
+      transition:
+        transform var(--sheet-duration) cubic-bezier(.2, .8, .2, 1),
+        overlay var(--sheet-duration) allow-discrete,
+        display var(--sheet-duration) allow-discrete;
+    }
+    .mq-sheet[open] { display: flex; flex-direction: column; transform: translateX(0); }
+    @starting-style { .mq-sheet[open] { transform: translateX(100%); } }
+    .mq-sheet::backdrop {
+      background: rgb(15 23 42 / 0);
+      transition:
+        background-color var(--sheet-duration) ease,
+        overlay var(--sheet-duration) allow-discrete,
+        display var(--sheet-duration) allow-discrete;
+    }
+    .mq-sheet[open]::backdrop { background: rgb(15 23 42 / .45); backdrop-filter: blur(2px); }
+    @starting-style { .mq-sheet[open]::backdrop { background: rgb(15 23 42 / 0); } }
+    @media (prefers-reduced-motion: reduce) {
+      .mq-sheet, .mq-sheet::backdrop { transition: none; }
+    }
+
+    .mq-sheet-form { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+    .mq-sheet-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      padding: 20px 24px; border-bottom: 1px solid var(--mq-border, #E2E8F0);
+    }
+    .mq-sheet-avatar {
+      width: 44px; height: 44px; border-radius: 12px; flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      color: #fff; font-weight: 700; font-size: 18px; background: var(--theme-primary);
+    }
+    .mq-sheet-title { font-size: 17px; font-weight: 700; margin: 0; color: var(--mq-heading, #0F172A); }
+    .mq-sheet-subtitle { font-size: 13px; margin: 2px 0 0; color: var(--mq-muted, #64748B); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .mq-sheet-close {
+      width: 36px; height: 36px; border-radius: 10px; border: 0; flex-shrink: 0;
+      display: inline-flex; align-items: center; justify-content: center;
+      background: transparent; color: var(--mq-muted, #64748B); font-size: 20px; cursor: pointer;
+    }
+    .mq-sheet-close:hover { background: var(--mq-surface-subtle, #F1F5F9); color: var(--mq-heading, #0F172A); }
+    .mq-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 24px 24px; }
+    .mq-sheet-section { padding: 18px 0; border-bottom: 1px dashed var(--mq-border, #E2E8F0); }
+    .mq-sheet-section:last-child { border-bottom: 0; }
+    .mq-sheet-section-title {
+      display: flex; align-items: center; gap: 8px; margin: 0 0 14px;
+      font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+      color: var(--mq-muted, #64748B);
+    }
+    .mq-sheet-section-title i { font-size: 16px; color: var(--theme-primary-text, var(--theme-primary)); }
+    .mq-sheet-body .form-label { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+    .mq-sheet-body .form-control, .mq-sheet-body .form-select { min-height: 42px; border-radius: 10px; }
+    .mq-sheet-body .input-group-text { border-radius: 10px 0 0 10px; }
+    .mq-sheet-body .input-group .form-control { border-radius: 0 10px 10px 0; }
+    .mq-sheet-hint { font-size: 12px; color: var(--mq-muted, #64748B); margin-top: 6px; }
+    .mq-sheet-footer {
+      display: flex; justify-content: flex-end; gap: 10px;
+      padding: 16px 24px; border-top: 1px solid var(--mq-border, #E2E8F0);
+      background: var(--mq-surface-elevated, var(--mq-surface, #fff));
+    }
+    .mq-sheet-footer .btn { height: 42px; padding: 0 18px; border-radius: 10px; font-weight: 600; }
+  </style>
   
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="../assets/js/ui-toolkit.js"></script>
@@ -240,12 +372,12 @@
                 <caption class="visually-hidden">Lista de empresas clientes cadastradas no SaaS</caption>
                 <thead class="bg-light">
                   <tr>
-                    <th scope="col" class="ps-4" style="width: 22%;">Empresa Cliente</th>
+                    <th scope="col" class="ps-4" style="width: 21%;">Empresa Cliente</th>
                     <th scope="col" style="width: 14%;">Domínio / CNAME</th>
                     <th scope="col" style="width: 13%;">Plano &amp; MRR</th>
-                    <th scope="col" style="width: 18%;">Próximo Vencimento</th>
+                    <th scope="col" style="width: 15%;">Próximo Vencimento</th>
                     <th scope="col" style="width: 11%;">Status Acesso</th>
-                    <th scope="col" class="text-end pe-4" style="width: 22%;">Ações do Super Admin</th>
+                    <th scope="col" class="text-end pe-4" style="width: 26%;">Ações do Super Admin</th>
                   </tr>
                 </thead>
                 <tbody id="tenants-table-body">
@@ -351,86 +483,97 @@
     </div>
   </div>
 
-  <!-- Modal Editar Empresa Cliente -->
-  <div class="modal fade" id="editTenantModal" tabindex="-1">
-    <div class="modal-dialog modal-lg">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h5 class="modal-title fw-bold"><i class="ti ti-edit text-primary me-2" aria-hidden="true"></i> Editar Dados &amp; Cobrança da Empresa</h5>
-          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fechar"></button>
+  <!-- Painel lateral: Editar Empresa Cliente -->
+  <dialog id="editTenantSheet" class="mq-sheet" closedby="any" aria-labelledby="edit-tenant-sheet-title">
+    <form id="edit-tenant-form" class="mq-sheet-form">
+      <input type="hidden" id="edit-tenant-id">
+
+      <header class="mq-sheet-header">
+        <div class="d-flex align-items-center gap-3 min-w-0">
+          <div id="edit-tenant-avatar" class="mq-sheet-avatar" aria-hidden="true">E</div>
+          <div class="min-w-0">
+            <h2 id="edit-tenant-sheet-title" class="mq-sheet-title">Editar empresa</h2>
+            <p id="edit-tenant-sheet-subtitle" class="mq-sheet-subtitle">Dados, plano e cobrança</p>
+          </div>
         </div>
-        <form id="edit-tenant-form">
-          <input type="hidden" id="edit-tenant-id">
-          <div class="modal-body p-4">
-            <div class="row">
-              <div class="col-md-6 mb-3">
-                <label for="edit-tenant-name" class="form-label fw-semibold">Nome da Empresa / Agência *</label>
-                <input type="text" id="edit-tenant-name" class="form-control" required>
-              </div>
+        <button type="button" class="mq-sheet-close" data-sheet-close aria-label="Fechar painel">
+          <i class="ti ti-x" aria-hidden="true"></i>
+        </button>
+      </header>
 
-              <div class="col-md-6 mb-3">
-                <label for="edit-tenant-domain" class="form-label fw-semibold">Domínio Personalizado (CNAME)</label>
-                <input type="text" id="edit-tenant-domain" class="form-control" spellcheck="false">
+      <div class="mq-sheet-body">
+        <section class="mq-sheet-section" aria-labelledby="sheet-sec-company">
+          <h3 id="sheet-sec-company" class="mq-sheet-section-title"><i class="ti ti-building" aria-hidden="true"></i> Dados da empresa</h3>
+          <div class="mb-3">
+            <label for="edit-tenant-name" class="form-label">Nome da empresa / agência *</label>
+            <input type="text" id="edit-tenant-name" class="form-control" required autocomplete="organization">
+          </div>
+          <div>
+            <label for="edit-tenant-domain" class="form-label">Domínio personalizado (CNAME)</label>
+            <input type="text" id="edit-tenant-domain" class="form-control" spellcheck="false" autocapitalize="off" placeholder="crm.suaempresa.com.br">
+            <div class="mq-sheet-hint">Aponte um registro CNAME para o domínio da plataforma.</div>
+          </div>
+        </section>
+
+        <section class="mq-sheet-section" aria-labelledby="sheet-sec-plan">
+          <h3 id="sheet-sec-plan" class="mq-sheet-section-title"><i class="ti ti-receipt" aria-hidden="true"></i> Plano &amp; acesso</h3>
+          <div class="mb-3">
+            <label for="edit-tenant-plan" class="form-label">Plano contratado *</label>
+            <select id="edit-tenant-plan" class="form-select" required>
+              <option value="Plano Agência Whitelabel">Plano Agência Whitelabel</option>
+              <option value="Plano Enterprise">Plano Enterprise</option>
+              <option value="Plano Personalizado">Plano Personalizado</option>
+            </select>
+          </div>
+          <div class="row g-3">
+            <div class="col-sm-6">
+              <label for="edit-tenant-price" class="form-label">Mensalidade (MRR) *</label>
+              <div class="input-group">
+                <span class="input-group-text bg-light border-end-0">R$</span>
+                <input type="number" step="0.01" min="0" inputmode="decimal" id="edit-tenant-price" class="form-control border-start-0" required>
               </div>
             </div>
-
-            <div class="row">
-              <div class="col-md-4 mb-3">
-                <label for="edit-tenant-plan" class="form-label fw-semibold">Plano Contratado *</label>
-                <select id="edit-tenant-plan" class="form-select" required>
-                  <option value="Plano Agência Whitelabel">Plano Agência Whitelabel</option>
-                  <option value="Plano Enterprise">Plano Enterprise</option>
-                  <option value="Plano Personalizado">Plano Personalizado</option>
-                </select>
-              </div>
-
-              <div class="col-md-4 mb-3">
-                <label for="edit-tenant-price" class="form-label fw-semibold">Mensalidade (MRR R$) *</label>
-                <div class="input-group">
-                  <span class="input-group-text bg-light border-end-0">R$</span>
-                  <input type="number" step="0.01" inputmode="decimal" id="edit-tenant-price" class="form-control border-start-0" required>
-                </div>
-              </div>
-
-              <div class="col-md-4 mb-3">
-                <label for="edit-tenant-status" class="form-label fw-semibold">Status do Acesso *</label>
-                <select id="edit-tenant-status" class="form-select" required>
-                  <option value="active">Ativo (Acesso Liberado)</option>
-                  <option value="suspended">Suspenso (Acesso Bloqueado)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="row">
-              <div class="col-md-6 mb-3">
-                <label for="edit-tenant-billing-date" class="form-label fw-semibold">Próximo Vencimento da Fatura</label>
-                <input type="date" id="edit-tenant-billing-date" class="form-control">
-              </div>
-
-              <div class="col-md-6 mb-3">
-                <label for="edit-tenant-billing-phone" class="form-label fw-semibold">WhatsApp para Cobrança</label>
-                <input type="tel" inputmode="tel" autocomplete="tel" id="edit-tenant-billing-phone" class="form-control" placeholder="(11) 99887-6655">
-              </div>
-            </div>
-
-            <div class="mb-3">
-              <label for="edit-tenant-color-picker" class="form-label fw-semibold">Cor Primária da Marca</label>
-              <div class="d-flex align-items-center gap-2">
-                <input type="color" id="edit-tenant-color-picker" class="form-control form-control-color" value="#143E2B" aria-label="Seletor visual da cor da marca">
-                <label for="edit-tenant-color-hex" class="visually-hidden">Código hexadecimal da cor</label>
-                <input type="text" id="edit-tenant-color-hex" class="form-control" value="#143E2B" spellcheck="false">
-              </div>
+            <div class="col-sm-6">
+              <label for="edit-tenant-status" class="form-label">Status do acesso *</label>
+              <select id="edit-tenant-status" class="form-select" required>
+                <option value="active">Ativo (liberado)</option>
+                <option value="suspended">Suspenso (bloqueado)</option>
+              </select>
             </div>
           </div>
+        </section>
 
-          <div class="modal-footer">
-            <button type="button" class="btn btn-light" data-bs-dismiss="modal">Cancelar</button>
-            <button type="submit" class="btn btn-primary px-4 fw-bold">Salvar Alterações</button>
+        <section class="mq-sheet-section" aria-labelledby="sheet-sec-billing">
+          <h3 id="sheet-sec-billing" class="mq-sheet-section-title"><i class="ti ti-calendar-dollar" aria-hidden="true"></i> Cobrança</h3>
+          <div class="row g-3">
+            <div class="col-sm-6">
+              <label for="edit-tenant-billing-date" class="form-label">Próximo vencimento</label>
+              <input type="date" id="edit-tenant-billing-date" class="form-control">
+            </div>
+            <div class="col-sm-6">
+              <label for="edit-tenant-billing-phone" class="form-label">WhatsApp para cobrança</label>
+              <input type="tel" inputmode="tel" autocomplete="tel" id="edit-tenant-billing-phone" class="form-control" placeholder="(11) 99887-6655">
+            </div>
           </div>
-        </form>
+        </section>
+
+        <section class="mq-sheet-section" aria-labelledby="sheet-sec-brand">
+          <h3 id="sheet-sec-brand" class="mq-sheet-section-title"><i class="ti ti-palette" aria-hidden="true"></i> Marca</h3>
+          <label for="edit-tenant-color-picker" class="form-label">Cor primária</label>
+          <div class="d-flex align-items-center gap-2">
+            <input type="color" id="edit-tenant-color-picker" class="form-control form-control-color flex-shrink-0" value="#143E2B" aria-label="Seletor visual da cor da marca">
+            <label for="edit-tenant-color-hex" class="visually-hidden">Código hexadecimal da cor</label>
+            <input type="text" id="edit-tenant-color-hex" class="form-control" value="#143E2B" spellcheck="false" autocapitalize="off">
+          </div>
+        </section>
       </div>
-    </div>
-  </div>
+
+      <footer class="mq-sheet-footer">
+        <button type="button" class="btn btn-light" data-sheet-close>Cancelar</button>
+        <button type="submit" class="btn btn-primary px-4">Salvar alterações</button>
+      </footer>
+    </form>
+  </dialog>
 
   <!-- Modal Gestão de Usuários & Permissões da Empresa -->
   <div class="modal fade" id="manageTenantUsersModal" tabindex="-1">
@@ -753,29 +896,26 @@
                   '<span class="badge bg-light-danger text-danger px-3 py-1-5 fw-bold"><i class="ti ti-ban me-1" aria-hidden="true"></i>Suspenso</span>' : 
                   '<span class="badge bg-light-success text-success px-3 py-1-5 fw-bold"><i class="ti ti-check me-1" aria-hidden="true"></i>Ativo</span>'}
               </td>
-              <td data-label="Ações do Super Admin" class="text-end text-nowrap pe-4">
-                <div class="d-inline-flex align-items-center justify-content-end flex-wrap" style="gap: 6px !important;">
-                  <button type="button" class="btn btn-sm btn-primary text-nowrap fw-semibold px-2.5 d-inline-flex align-items-center justify-content-center gap-1 shadow-sm" style="height: 32px;" onclick="window.adminTenantsManager.inspectTenant('${safeTenantId}')" title="Acessar CRM como esta empresa">
-                    <i class="ti ti-eye fs-4" aria-hidden="true"></i>
-                    <span>Acessar</span>
+              <td data-label="Ações do Super Admin" class="text-end pe-4">
+                <div class="tenant-actions">
+                  <button type="button" class="ta-btn ta-primary" onclick="window.adminTenantsManager.inspectTenant('${safeTenantId}')" title="Acessar CRM como esta empresa">
+                    <i class="ti ti-eye" aria-hidden="true"></i><span>Acessar</span>
                   </button>
-                  <button type="button" class="btn btn-sm btn-outline-primary text-nowrap fw-semibold px-2.5 d-inline-flex align-items-center justify-content-center gap-1" style="height: 32px;" onclick="window.adminTenantsManager.openUsersModal('${safeTenantId}')" title="Gerenciar equipe e permissões desta empresa">
-                    <i class="ti ti-users fs-4" aria-hidden="true"></i>
-                    <span>Equipe (${tenantUsers.length})</span>
+                  <button type="button" class="ta-btn ta-outline" onclick="window.adminTenantsManager.openUsersModal('${safeTenantId}')" title="Gerenciar equipe e permissões desta empresa">
+                    <i class="ti ti-users" aria-hidden="true"></i><span>Equipe</span><span class="ta-count">${tenantUsers.length}</span>
                   </button>
-                  <button type="button" class="btn btn-sm btn-light-primary text-primary px-2.5 fw-semibold d-inline-flex align-items-center justify-content-center gap-1" style="height: 32px;" onclick="window.adminTenantsManager.openEditModal('${safeTenantId}')" title="Editar Empresa & Cobrança">
-                    <i class="ti ti-edit fs-4" aria-hidden="true"></i>
-                    <span>Editar</span>
+                  <span class="ta-divider" aria-hidden="true"></span>
+                  <button type="button" class="ta-btn ta-icon ta-neutral" onclick="window.adminTenantsManager.openEditModal('${safeTenantId}')" title="Editar empresa &amp; cobrança" aria-label="Editar empresa ${escAttr(t.name)}">
+                    <i class="ti ti-pencil" aria-hidden="true"></i>
                   </button>
-                  <button type="button" class="btn btn-sm text-white px-2.5 fw-semibold d-inline-flex align-items-center justify-content-center gap-1 shadow-sm" style="height: 32px; background-color: #16a34a; border-color: #16a34a;" onclick="window.adminTenantsManager.openWhatsAppBilling('${safeTenantId}')" title="Cobrar Mensalidade via WhatsApp">
-                    <i class="ti ti-brand-whatsapp fs-4" aria-hidden="true"></i>
-                    <span>Cobrar</span>
+                  <button type="button" class="ta-btn ta-icon ta-whats" onclick="window.adminTenantsManager.openWhatsAppBilling('${safeTenantId}')" title="Cobrar mensalidade via WhatsApp" aria-label="Cobrar ${escAttr(t.name)} via WhatsApp">
+                    <i class="ti ti-brand-whatsapp" aria-hidden="true"></i>
                   </button>
                   ${t.id !== 'tenant-demo-001' ? `
-                    <button type="button" class="btn btn-sm btn-light-danger text-danger rounded-circle p-0 d-inline-flex align-items-center justify-content-center ms-1" style="width: 32px; height: 32px;" onclick="window.adminTenantsManager.deleteTenant('${safeTenantId}')" title="Excluir Empresa" aria-label="Excluir empresa ${escAttr(t.name)}">
-                      <i class="ti ti-trash fs-4" aria-hidden="true"></i>
+                    <button type="button" class="ta-btn ta-icon ta-danger" onclick="window.adminTenantsManager.deleteTenant('${safeTenantId}')" title="Excluir empresa" aria-label="Excluir empresa ${escAttr(t.name)}">
+                      <i class="ti ti-trash" aria-hidden="true"></i>
                     </button>
-                  ` : ''}
+                  ` : '<span class="ta-spacer" aria-hidden="true"></span>'}
                 </div>
               </td>
             </tr>
@@ -831,11 +971,54 @@
         document.getElementById('edit-tenant-color-picker').value = tenant.primary_color || '#143E2B';
         document.getElementById('edit-tenant-color-hex').value = tenant.primary_color || '#143E2B';
 
-        const modalEl = document.getElementById('editTenantModal');
-        if (modalEl && window.bootstrap) {
-          const modal = new bootstrap.Modal(modalEl);
-          modal.show();
+        // Plano legado/customizado (ex.: "Master / Super Admin") precisa existir no <select>
+        const planSelect = document.getElementById('edit-tenant-plan');
+        const planValue = tenant.plan || 'Plano Agência Whitelabel';
+        if (planSelect && ![...planSelect.options].some(o => o.value === planValue)) {
+          planSelect.add(new Option(planValue, planValue));
         }
+        if (planSelect) planSelect.value = planValue;
+
+        const safeHex = /^#[0-9a-fA-F]{6}$/.test(tenant.primary_color || '') ? tenant.primary_color : '#143E2B';
+        const avatar = document.getElementById('edit-tenant-avatar');
+        if (avatar) {
+          avatar.textContent = ((tenant.name || 'E').charAt(0) || 'E').toUpperCase();
+          avatar.style.backgroundColor = safeHex;
+        }
+        const subtitle = document.getElementById('edit-tenant-sheet-subtitle');
+        if (subtitle) subtitle.textContent = `${tenant.name} • ${tenant.id}`;
+
+        this.openEditSheet();
+      }
+
+      openEditSheet() {
+        const sheet = document.getElementById('editTenantSheet');
+        if (!sheet || typeof sheet.showModal !== 'function') return;
+
+        if (!sheet.dataset.wired) {
+          sheet.dataset.wired = '1';
+          sheet.querySelectorAll('[data-sheet-close]').forEach(btn =>
+            btn.addEventListener('click', () => this.closeEditSheet())
+          );
+          // Fallback de light-dismiss para navegadores sem suporte a closedby (ex.: Safari)
+          if (!('closedBy' in HTMLDialogElement.prototype)) {
+            sheet.addEventListener('click', (event) => {
+              if (event.target !== sheet) return;
+              const r = sheet.getBoundingClientRect();
+              const inside = r.top <= event.clientY && event.clientY <= r.bottom &&
+                             r.left <= event.clientX && event.clientX <= r.right;
+              if (!inside) this.closeEditSheet();
+            });
+          }
+        }
+
+        if (!sheet.open) sheet.showModal();
+        sheet.querySelector('.mq-sheet-body')?.scrollTo({ top: 0 });
+      }
+
+      closeEditSheet() {
+        const sheet = document.getElementById('editTenantSheet');
+        if (sheet?.open) sheet.close();
       }
 
       handleSaveEditedTenant() {
@@ -853,11 +1036,7 @@
           name, custom_domain, plan, monthly_price, status, next_billing_date, billing_phone, primary_color
         });
 
-        const modalEl = document.getElementById('editTenantModal');
-        if (modalEl && window.bootstrap) {
-          const modal = bootstrap.Modal.getInstance(modalEl);
-          if (modal) modal.hide();
-        }
+        this.closeEditSheet();
 
         this.renderTenantsTable();
         if (window.mqUI) {

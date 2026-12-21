@@ -64,6 +64,52 @@
     .spin-animate {
       animation: spin 1.5s linear infinite;
     }
+    /* Separador de dia nas mensagens */
+    .wa-day-separator {
+      display: flex;
+      justify-content: center;
+      margin: 14px 0 10px;
+    }
+    .wa-day-separator span {
+      background: var(--mq-surface, #ffffff);
+      border: 1px solid var(--mq-border, #e5e7eb);
+      color: var(--mq-muted, #64748b);
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 10px;
+      border-radius: 999px;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+    }
+    /* Popover de respostas rápidas */
+    .wa-quick-popover {
+      position: absolute;
+      left: 12px;
+      bottom: calc(100% + 8px);
+      width: min(320px, calc(100% - 24px));
+      max-height: 280px;
+      overflow-y: auto;
+      background: var(--mq-surface, #ffffff);
+      border: 1px solid var(--mq-border, #e5e7eb);
+      border-radius: 12px;
+      box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16);
+      padding: 8px;
+      z-index: 20;
+    }
+    .wa-quick-popover-item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      border: 0;
+      background: transparent;
+      border-radius: 8px;
+      padding: 8px 10px;
+      cursor: pointer;
+      color: var(--mq-text, #1f2937);
+      transition: background-color 0.12s ease;
+    }
+    .wa-quick-popover-item:hover {
+      background: var(--mq-surface-subtle, #f4f4f5);
+    }
     /* Reações estilo WhatsApp */
     .wa-bubble-wrap {
       position: relative;
@@ -249,15 +295,15 @@
     </div>
 
     <div class="d-flex align-items-center gap-2 gap-md-3">
-      <!-- WhatsApp Status Header Pill -->
-      <button type="button" id="whatsapp-status-pill" class="badge bg-light text-secondary border px-2 px-md-3 py-2 d-inline-flex align-items-center gap-2 cursor-pointer" onclick="window.whatsAppManager.openConnectModal()" title="Ver e gerenciar conexões de WhatsApp">
+      <!-- WhatsApp Status Header Pill (compact, single entry to manage channels) -->
+      <button type="button" id="whatsapp-status-pill" class="badge bg-light text-secondary border px-2 px-md-3 py-2 d-inline-flex align-items-center gap-2 cursor-pointer" onclick="window.whatsAppManager.openConnectModal()" title="Gerenciar canais e conexões de WhatsApp">
         <i id="whatsapp-status-icon" class="ti ti-circle-filled fs-3" aria-hidden="true"></i>
-        <span id="whatsapp-status-text" class="fw-semibold d-none d-sm-inline">Verificando WhatsApp...</span>
+        <span id="whatsapp-status-text" class="fw-semibold d-none d-sm-inline">Verificando...</span>
       </button>
 
-      <button type="button" id="whatsapp-connect-btn" class="btn btn-sm btn-primary d-flex align-items-center gap-1 shadow-sm" onclick="window.whatsAppManager.openConnectModal()">
+      <button type="button" id="whatsapp-connect-btn" class="btn btn-sm btn-outline-secondary d-flex align-items-center gap-1" onclick="window.whatsAppManager.openConnectModal()">
         <i class="ti ti-qrcode" aria-hidden="true"></i>
-        <span class="d-none d-md-inline">Gerenciar Canais</span>
+        <span class="d-none d-md-inline">Canais</span>
       </button>
 
       <button type="button" class="btn btn-light text-secondary border-0 rounded-circle p-2 d-none d-md-inline-flex align-items-center justify-content-center" data-global-search-trigger title="Busca global (Ctrl/Cmd + K)" aria-label="Abrir busca global no CRM">
@@ -369,17 +415,13 @@
             <div id="whatsapp-account-tabs" class="wa-tablist" focusgroup="tablist nomemory" role="tablist" aria-label="Canais de WhatsApp conectados">
               <!-- Renderizado dinamicamente via whatsapp-manager.js -->
             </div>
-            <div class="d-flex align-items-center gap-2 flex-shrink-0 ms-2">
-              <button type="button" id="wa-rename-active-tab-btn" class="btn btn-sm btn-light py-1 px-2 d-inline-flex align-items-center gap-1" onclick="window.whatsAppManager.renameActiveAccountTab()" title="Renomear aba atual do WhatsApp" aria-label="Renomear aba atual do WhatsApp">
+            <div class="d-flex align-items-center gap-1 flex-shrink-0 ms-2">
+              <button type="button" id="wa-rename-active-tab-btn" class="btn btn-sm btn-light py-1 px-2 d-inline-flex align-items-center justify-content-center" onclick="window.whatsAppManager.renameActiveAccountTab()" title="Renomear aba atual" aria-label="Renomear aba atual do WhatsApp">
                 <i class="ti ti-pencil fs-4" aria-hidden="true"></i>
-                <span class="d-none d-md-inline">Renomear</span>
               </button>
               <button type="button" class="btn btn-sm btn-outline-primary py-1 px-2 d-inline-flex align-items-center gap-1" onclick="window.whatsAppManager.openAddAccountFlow()" title="Conectar outro número de WhatsApp">
                 <i class="ti ti-plus fs-4" aria-hidden="true"></i>
-                <span class="d-none d-sm-inline">Novo WhatsApp</span>
-              </button>
-              <button type="button" class="btn btn-sm btn-light py-1 px-2 d-inline-flex align-items-center gap-1" onclick="window.whatsAppManager.openConnectModal()" title="Gerenciar contas conectadas" aria-label="Gerenciar contas do WhatsApp">
-                <i class="ti ti-plug-connected fs-4" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">Novo Canal</span>
               </button>
             </div>
           </div>
@@ -392,16 +434,12 @@
               <div class="p-3 border-bottom bg-white">
                 <div class="d-flex align-items-center justify-content-between mb-2">
                   <div class="d-flex align-items-center gap-2 min-w-0">
-                    <i class="ti ti-brand-whatsapp text-success fs-6 flex-shrink-0" aria-hidden="true"></i>
-                    <h1 id="wa-active-channel-title" class="mb-0 fw-bold fs-4 text-truncate">WhatsApp</h1>
+                    <h1 id="wa-active-channel-title" class="mb-0 fw-bold fs-4 text-truncate">Conversas</h1>
                   </div>
                   <div class="d-flex align-items-center gap-1 flex-shrink-0">
                     <button type="button" class="btn btn-sm btn-primary py-1 px-2 d-flex align-items-center gap-1" title="Iniciar Nova Conversa" onclick="window.whatsAppManager.openNewChatModal()">
                       <i class="ti ti-message-plus fs-4" aria-hidden="true"></i>
-                      <span class="fs-2 fw-semibold">Novo</span>
-                    </button>
-                    <button type="button" class="btn btn-sm btn-outline-secondary py-1 px-2 d-flex align-items-center gap-1" title="Gerenciar Aparelho / QR Code" aria-label="Gerenciar pareamento e QR Code do WhatsApp" onclick="window.whatsAppManager.openConnectModal()">
-                      <i class="ti ti-qrcode fs-4" aria-hidden="true"></i>
+                      <span class="fs-2 fw-semibold">Nova</span>
                     </button>
                   </div>
                 </div>
@@ -445,22 +483,26 @@
                 <!-- Balões de conversa preenchidos via JS -->
               </div>
 
-              <!-- Barra Inferior de Envio & Respostas Rápidas -->
-              <div class="p-3 border-top bg-white">
-                <!-- Respostas Rápidas / Templates -->
-                <div id="wa-quick-replies-bar" class="d-flex align-items-center gap-2 mb-2 overflow-auto pb-1" style="white-space: nowrap;">
+              <!-- Barra Inferior de Envio (clean, com respostas rápidas em popover) -->
+              <div class="px-3 py-2 border-top bg-white position-relative">
+                <!-- Popover de Respostas Rápidas (recolhido por padrão) -->
+                <div id="wa-quick-replies-bar" class="wa-quick-popover d-none" role="menu" aria-label="Respostas rápidas">
                   <!-- Preenchido via whatsapp-manager.js -->
                 </div>
 
-                <div id="wa-composer-channel-indicator" class="d-none align-items-center gap-1 mb-1 text-muted" style="font-size: 11px;"></div>
+                <!-- Indicador de canal oculto (informação exibida no placeholder do input) -->
+                <div id="wa-composer-channel-indicator" class="d-none"></div>
 
                 <!-- Formulário de Mensagem -->
                 <form id="chat-message-form" class="d-flex align-items-end gap-2">
+                  <button type="button" id="wa-quick-replies-toggle" class="btn btn-light border text-warning d-inline-flex align-items-center justify-content-center flex-shrink-0" style="width: 40px; height: 40px; border-radius: 10px;" onclick="window.whatsAppManager.toggleQuickRepliesMenu(event)" title="Respostas rápidas" aria-label="Abrir respostas rápidas" aria-expanded="false" aria-controls="wa-quick-replies-bar">
+                    <i class="ti ti-bolt fs-5" aria-hidden="true"></i>
+                  </button>
                   <div class="flex-grow-1">
                     <label for="chat-message-input" class="visually-hidden">Mensagem do WhatsApp</label>
-                    <textarea id="chat-message-input" rows="1" enterkeyhint="send" class="form-control" placeholder="Digite uma mensagem (Enter envia, Shift+Enter quebra linha)..." autocomplete="off"></textarea>
+                    <textarea id="chat-message-input" rows="1" enterkeyhint="send" class="form-control" placeholder="Digite uma mensagem (Enter envia)..." autocomplete="off"></textarea>
                   </div>
-                  <button type="submit" class="btn btn-primary px-3 d-flex align-items-center gap-1" aria-label="Enviar mensagem">
+                  <button type="submit" class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-1 flex-shrink-0" style="height: 40px; padding: 0 14px; border-radius: 10px;" aria-label="Enviar mensagem">
                     <i class="ti ti-send fs-5" aria-hidden="true"></i>
                     <span class="d-none d-md-inline">Enviar</span>
                   </button>
@@ -468,8 +510,8 @@
               </div>
             </div>
 
-            <!-- 3. COLUNA DIREITA: FICHA SINCRONIZADA DO LEAD NO CRM -->
-            <div id="chat-lead-drawer-col" class="chat-lead-col d-none d-xl-flex flex-column">
+            <!-- 3. COLUNA DIREITA: FICHA SINCRONIZADA DO LEAD (RECOLHÍVEL) -->
+            <div id="chat-lead-drawer-col" class="chat-lead-col d-none flex-column">
               <div id="chat-lead-panel">
                 <!-- Preenchido via whatsapp-manager.js -->
               </div>
