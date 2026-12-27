@@ -139,11 +139,22 @@
     .mq-sheet-body .input-group .form-control { border-radius: 0 10px 10px 0; }
     .mq-sheet-hint { font-size: 12px; color: var(--mq-muted, #64748B); margin-top: 6px; }
     .mq-sheet-footer {
-      display: flex; justify-content: flex-end; gap: 10px;
+      display: flex; justify-content: space-between; align-items: center; gap: 10px;
       padding: 16px 24px; border-top: 1px solid var(--mq-border, #E2E8F0);
       background: var(--mq-surface-elevated, var(--mq-surface, #fff));
     }
-    .mq-sheet-footer .btn { height: 42px; padding: 0 18px; border-radius: 10px; font-weight: 600; }
+    .mq-sheet-footer .btn { height: 40px; padding: 0 16px; border-radius: 10px; font-weight: 600; }
+    .mq-sheet-footer-actions { display: flex; align-items: center; gap: 6px; }
+    .mq-sheet-icon-btn {
+      width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--mq-border, #E5E5E5);
+      background: var(--mq-surface, #FFFFFF); display: inline-flex; align-items: center; justify-content: center;
+      font-size: 18px; cursor: pointer; transition: background-color .15s ease, border-color .15s ease;
+    }
+    .mq-sheet-icon-btn.is-whats { color: #16A34A; }
+    .mq-sheet-icon-btn.is-whats:hover { background: rgba(22, 163, 74, .1); border-color: rgba(22, 163, 74, .35); }
+    .mq-sheet-icon-btn.is-danger { color: #DC2626; }
+    .mq-sheet-icon-btn.is-danger:hover { background: rgba(220, 38, 38, .08); border-color: rgba(220, 38, 38, .35); }
+    #tenants-table-body tr { cursor: pointer; }
 
     /* Minimalist pill tabs inside the Edit Tenant sheet */
     .mq-sheet-tabs {
@@ -649,8 +660,18 @@
       </div>
 
       <footer class="mq-sheet-footer">
-        <button type="button" class="btn btn-light" data-sheet-close id="edit-tenant-cancel-btn">Cancelar</button>
-        <button type="submit" class="btn btn-primary px-4" id="edit-tenant-save-btn">Salvar alterações</button>
+        <div class="mq-sheet-footer-actions">
+          <button type="button" class="mq-sheet-icon-btn is-whats" id="edit-tenant-whatsapp-btn" title="Cobrar mensalidade via WhatsApp" aria-label="Cobrar mensalidade via WhatsApp">
+            <i class="ti ti-brand-whatsapp" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="mq-sheet-icon-btn is-danger" id="edit-tenant-delete-btn" title="Excluir empresa" aria-label="Excluir empresa">
+            <i class="ti ti-trash" aria-hidden="true"></i>
+          </button>
+        </div>
+        <div class="mq-sheet-footer-actions">
+          <button type="button" class="btn btn-light" data-sheet-close id="edit-tenant-cancel-btn">Cancelar</button>
+          <button type="submit" class="btn btn-primary px-4" id="edit-tenant-save-btn">Salvar alterações</button>
+        </div>
       </footer>
     </form>
   </dialog>
@@ -944,7 +965,7 @@
           }
 
           return `
-            <tr style="${isCurrentActive ? 'background-color: var(--theme-primary-soft); border-left: 3px solid var(--theme-primary);' : (isSuspended ? 'opacity: 0.72;' : '')}">
+            <tr onclick="window.adminTenantsManager.openEditModal('${safeTenantId}')" title="Clique para editar empresa e ver pagamentos" style="${isCurrentActive ? 'background-color: var(--theme-primary-soft); border-left: 3px solid var(--theme-primary);' : (isSuspended ? 'opacity: 0.72;' : '')}">
               <td data-label="Empresa Cliente" class="ps-4">
                 <div class="d-flex align-items-center">
                   <div class="avatar-sm rounded-circle fw-bold me-3 d-flex align-items-center justify-content-center text-white shadow-sm flex-shrink-0" style="width: 40px; height: 40px; background-color: ${safeHexColor};" aria-hidden="true">
@@ -981,24 +1002,12 @@
               </td>
               <td data-label="Ações do Super Admin" class="text-end pe-4">
                 <div class="tenant-actions">
-                  <button type="button" class="ta-btn ta-primary" onclick="window.adminTenantsManager.inspectTenant('${safeTenantId}')" title="Acessar CRM como esta empresa">
+                  <button type="button" class="ta-btn ta-primary" onclick="event.stopPropagation(); window.adminTenantsManager.inspectTenant('${safeTenantId}')" title="Acessar CRM como esta empresa">
                     <i class="ti ti-eye" aria-hidden="true"></i><span>Acessar</span>
                   </button>
-                  <button type="button" class="ta-btn ta-outline" onclick="window.adminTenantsManager.openUsersModal('${safeTenantId}')" title="Gerenciar equipe e permissões desta empresa">
+                  <button type="button" class="ta-btn ta-outline" onclick="event.stopPropagation(); window.adminTenantsManager.openUsersModal('${safeTenantId}')" title="Gerenciar equipe e permissões desta empresa">
                     <i class="ti ti-users" aria-hidden="true"></i><span>Equipe</span><span class="ta-count">${tenantUsers.length}</span>
                   </button>
-                  <span class="ta-divider" aria-hidden="true"></span>
-                  <button type="button" class="ta-btn ta-icon ta-neutral" onclick="window.adminTenantsManager.openEditModal('${safeTenantId}')" title="Editar empresa &amp; cobrança" aria-label="Editar empresa ${escAttr(t.name)}">
-                    <i class="ti ti-pencil" aria-hidden="true"></i>
-                  </button>
-                  <button type="button" class="ta-btn ta-icon ta-whats" onclick="window.adminTenantsManager.openWhatsAppBilling('${safeTenantId}')" title="Cobrar mensalidade via WhatsApp" aria-label="Cobrar ${escAttr(t.name)} via WhatsApp">
-                    <i class="ti ti-brand-whatsapp" aria-hidden="true"></i>
-                  </button>
-                  ${t.id !== 'tenant-demo-001' ? `
-                    <button type="button" class="ta-btn ta-icon ta-danger" onclick="window.adminTenantsManager.deleteTenant('${safeTenantId}')" title="Excluir empresa" aria-label="Excluir empresa ${escAttr(t.name)}">
-                      <i class="ti ti-trash" aria-hidden="true"></i>
-                    </button>
-                  ` : '<span class="ta-spacer" aria-hidden="true"></span>'}
                 </div>
               </td>
             </tr>
@@ -1083,6 +1092,9 @@
         const subtitle = document.getElementById('edit-tenant-sheet-subtitle');
         if (subtitle) subtitle.textContent = `${tenant.name} • ${tenant.id}`;
 
+        const deleteBtn = document.getElementById('edit-tenant-delete-btn');
+        if (deleteBtn) deleteBtn.classList.toggle('d-none', tenant.id === 'tenant-demo-001');
+
         this.openEditSheet();
       }
 
@@ -1103,6 +1115,22 @@
             refreshBtn.addEventListener('click', () => {
               const tid = document.getElementById('edit-tenant-id').value;
               if (tid) this.loadTenantPayments(tid, true);
+            });
+          }
+          const waBtn = document.getElementById('edit-tenant-whatsapp-btn');
+          if (waBtn) {
+            waBtn.addEventListener('click', () => {
+              const tid = document.getElementById('edit-tenant-id').value;
+              if (tid) this.openWhatsAppBilling(tid);
+            });
+          }
+          const delBtn = document.getElementById('edit-tenant-delete-btn');
+          if (delBtn) {
+            delBtn.addEventListener('click', async () => {
+              const tid = document.getElementById('edit-tenant-id').value;
+              if (!tid) return;
+              this.closeEditSheet();
+              await this.deleteTenant(tid);
             });
           }
           // Fallback de light-dismiss para navegadores sem suporte a closedby (ex.: Safari)
