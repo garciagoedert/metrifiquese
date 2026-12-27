@@ -4,7 +4,7 @@
  * Reads tenant billing metadata from Supabase and fetches live payments & subscriptions
  * from Mercado Pago using external_reference prefix matching (no extra table needed).
  */
-const { MP_ACCESS_TOKEN, supabaseFetch, mpFetch } = require('./_shared');
+const { MP_ACCESS_TOKEN, STRIPE_SECRET_KEY, supabaseFetch, mpFetch, stripeFetch } = require('./_shared');
 
 function formatPaymentMethod(payment) {
   const type = String(payment.payment_type_id || '').toLowerCase();
@@ -55,10 +55,11 @@ module.exports = async function handler(req, res) {
       mp_last_payment_id: tenant.mp_last_payment_id || null
     };
 
-    if (!MP_ACCESS_TOKEN) {
+    if (!MP_ACCESS_TOKEN && !STRIPE_SECRET_KEY) {
       return res.end(JSON.stringify({
         success: true,
         mp_configured: false,
+        stripe_configured: false,
         tenant: summary,
         subscription: null,
         payments: [],
@@ -70,13 +71,21 @@ module.exports = async function handler(req, res) {
     const payments = [];
     let subscription = null;
 
-    // Fetch payments & subscriptions in parallel for fast drawer load
-    const [paySearchRes, subSearchRes] = await Promise.allSettled([
-      mpFetch(`/v1/payments/search?sort=date_created&criteria=desc&limit=50&external_reference=${encodeURIComponent(prefix)}`),
-      summary.mp_subscription_id
-        ? mpFetch(`/preapproval/${encodeURIComponent(summary.mp_subscription_id)}`)
-        : mpFetch(`/preapproval/search?limit=5&external_reference=${encodeURIComponent(prefix)}`)
-    ]);
+    // Fetch Mercado Pago & Stripe payments/subscriptions in parallel
+    const tasks = [];
+    tasks.push(MP_ACCESS_TOKEN
+      ? mpFetch(`/v1/payments/search?sort=date_created&criteria=desc&limit=50&external_reference=${encodeURIComponent(prefix)}`)
+      : Promise.resolve({ ok: false }));
+    tasks.push(MP_ACCESS_TOKEN
+      ? (summary.mp_subscription_id && !String(summary.mp_subscription_id).startsWith('sub_')
+          ? mpFetch(`/preapproval/${encodeURIComponent(summary.mp_subscription_id)}`)
+          : mpFetch(`/preapproval/search?limit=5&external_reference=${encodeURIComponent(prefix)}`))
+      : Promise.resolve({ ok: false }));
+    tasks.push(STRIPE_SECRET_KEY
+      ? stripeFetch('/checkout/sessions?limit=50')
+      : Promise.resolve({ ok: false }));
+
+    const [paySearchRes, subSearchRes, stripeSessionsRes] = await Promise.allSettled(tasks);
 
     if (paySearchRes.status === 'fulfilled' && paySearchRes.value.ok) {
       const results = Array.isArray(paySearchRes.value.data?.results) ? paySearchRes.value.data.results : [];
@@ -86,6 +95,7 @@ module.exports = async function handler(req, res) {
         if (!ref.startsWith(prefix) && ref !== tenantId) continue;
         payments.push({
           id: String(p.id),
+          provider: 'mercadopago',
           date: p.date_approved || p.date_created || null,
           amount: Number(p.transaction_amount || 0),
           currency: p.currency_id || 'BRL',
@@ -98,6 +108,30 @@ module.exports = async function handler(req, res) {
         });
       }
     }
+
+    if (stripeSessionsRes.status === 'fulfilled' && stripeSessionsRes.value.ok) {
+      const stList = Array.isArray(stripeSessionsRes.value.data?.data) ? stripeSessionsRes.value.data.data : [];
+      for (const s of stList) {
+        const sTenant = s.metadata?.tenant_id || s.client_reference_id || '';
+        if (sTenant !== tenantId) continue;
+        const paid = s.payment_status === 'paid';
+        payments.push({
+          id: String(s.payment_intent || s.id),
+          provider: 'stripe',
+          date: s.created ? new Date(s.created * 1000).toISOString() : null,
+          amount: Number((s.amount_total || 0) / 100),
+          currency: String(s.currency || 'usd').toUpperCase(),
+          status: paid ? 'approved' : (s.status === 'expired' ? 'cancelled' : 'pending'),
+          status_detail: s.payment_status || '',
+          method: s.mode === 'subscription' ? 'Stripe (Subscription)' : 'Stripe (Card)',
+          installments: 1,
+          description: summary.plan || 'Metrifique-se CRM',
+          payer_email: s.customer_details?.email || s.customer_email || ''
+        });
+      }
+    }
+
+    payments.sort((a, b) => new Date(b.date || 0) - new Date(a.date || 0));
 
     if (subSearchRes.status === 'fulfilled' && subSearchRes.value.ok) {
       const d = subSearchRes.value.data;
@@ -132,7 +166,8 @@ module.exports = async function handler(req, res) {
 
     return res.end(JSON.stringify({
       success: true,
-      mp_configured: true,
+      mp_configured: Boolean(MP_ACCESS_TOKEN),
+      stripe_configured: Boolean(STRIPE_SECRET_KEY),
       tenant: summary,
       subscription,
       payments,

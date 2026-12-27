@@ -3,22 +3,31 @@
  * Secrets (MP_ACCESS_TOKEN, SUPABASE_SERVICE_ROLE_KEY) are read strictly from env vars.
  */
 
+const crypto = require('crypto');
+
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || 'https://syvqisjpulryjlgksjrk.supabase.co';
 const SUPABASE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || 'sb_publishable_O0sjGeACkgzBZJOlMMGpaA_LMHn3Ihl';
 const MP_ACCESS_TOKEN = process.env.MP_ACCESS_TOKEN || '';
 const MP_API_BASE = 'https://api.mercadopago.com';
+const STRIPE_SECRET_KEY = process.env.STRIPE_SECRET_KEY || '';
+const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || '';
+const STRIPE_API_BASE = 'https://api.stripe.com/v1';
 
 const PLANS = {
   professional: {
     id: 'professional',
     name: 'Plano Profissional',
+    name_en: 'Professional Plan',
     price: 297.00,
+    price_usd: 59.00,
     currency: 'BRL'
   },
   enterprise: {
     id: 'enterprise',
     name: 'Plano Enterprise',
+    name_en: 'Enterprise Plan',
     price: 597.00,
+    price_usd: 119.00,
     currency: 'BRL'
   }
 };
@@ -129,14 +138,68 @@ function parseExternalRef(ref) {
   };
 }
 
+async function readRawBody(req) {
+  if (typeof req.body === 'string') return req.body;
+  if (Buffer.isBuffer(req.body)) return req.body.toString('utf8');
+  if (req.body && typeof req.body === 'object') return JSON.stringify(req.body);
+  const chunks = [];
+  for await (const chunk of req) chunks.push(chunk);
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+async function stripeFetch(path, options = {}) {
+  if (!STRIPE_SECRET_KEY) {
+    throw new Error('STRIPE_SECRET_KEY não configurado nas variáveis de ambiente da Vercel.');
+  }
+  const headers = {
+    Authorization: `Bearer ${STRIPE_SECRET_KEY}`,
+    ...(options.body ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}),
+    ...(options.headers || {})
+  };
+  const response = await fetch(`${STRIPE_API_BASE}${path}`, {
+    ...options,
+    headers
+  });
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (_) { data = text; }
+  return { ok: response.ok, status: response.status, data };
+}
+
+function verifyStripeSignature(rawBody, sigHeader, secret) {
+  if (!secret) return true;
+  if (!sigHeader || typeof sigHeader !== 'string') return false;
+  const parts = Object.fromEntries(sigHeader.split(',').map(p => {
+    const idx = p.indexOf('=');
+    return idx > 0 ? [p.slice(0, idx).trim(), p.slice(idx + 1).trim()] : ['', ''];
+  }));
+  const ts = parts.t;
+  const v1 = parts.v1;
+  if (!ts || !v1) return false;
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(`${ts}.${rawBody}`, 'utf8')
+    .digest('hex');
+  try {
+    return crypto.timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(v1, 'hex'));
+  } catch (_) {
+    return false;
+  }
+}
+
 module.exports = {
   PLANS,
   MP_ACCESS_TOKEN,
+  STRIPE_SECRET_KEY,
+  STRIPE_WEBHOOK_SECRET,
   getPlan,
   getBaseUrl,
   parseBody,
+  readRawBody,
   supabaseFetch,
   mpFetch,
+  stripeFetch,
+  verifyStripeSignature,
   updateTenantBilling,
   addDaysIsoDate,
   parseExternalRef

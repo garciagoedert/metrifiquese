@@ -1,14 +1,16 @@
 /**
- * Metrifique-se CRM - Create Mercado Pago Checkout (Monthly Pix/Card OR Recurring Subscription).
+ * Metrifique-se CRM - Create Checkout (Mercado Pago for BRL / Stripe for USD).
  * POST /api/billing/checkout
- * Body: { tenant_id, email, plan_id: 'professional'|'enterprise', billing_mode: 'monthly'|'recurring' }
+ * Body: { tenant_id, email, plan_id: 'professional'|'enterprise', billing_mode: 'monthly'|'recurring', provider?: 'mercadopago'|'stripe', locale?: 'pt-BR'|'en' }
  */
 const {
   MP_ACCESS_TOKEN,
+  STRIPE_SECRET_KEY,
   getPlan,
   getBaseUrl,
   parseBody,
   supabaseFetch,
+  stripeFetch,
   mpFetch
 } = require('./_shared');
 
@@ -28,38 +30,102 @@ module.exports = async function handler(req, res) {
     return res.end(JSON.stringify({ success: false, error: 'Método não permitido. Use POST.' }));
   }
 
-  if (!MP_ACCESS_TOKEN) {
-    res.statusCode = 503;
-    return res.end(JSON.stringify({
-      success: false,
-      code: 'MP_NOT_CONFIGURED',
-      error: 'Pagamento automático ainda não configurado. Adicione MP_ACCESS_TOKEN nas variáveis de ambiente da Vercel.'
-    }));
-  }
-
   try {
     const body = await parseBody(req);
     const tenantId = String(body.tenant_id || '').trim();
     const email = String(body.email || '').trim().toLowerCase();
     const plan = getPlan(body.plan_id);
     const billingMode = body.billing_mode === 'recurring' ? 'recurring' : 'monthly';
+    const isStripe = body.provider === 'stripe' || String(body.currency || '').toUpperCase() === 'USD' || String(body.locale || '').toLowerCase().startsWith('en');
 
     if (!tenantId) {
       res.statusCode = 400;
       return res.end(JSON.stringify({ success: false, error: 'tenant_id obrigatório.' }));
     }
 
+    if (isStripe && !STRIPE_SECRET_KEY) {
+      res.statusCode = 503;
+      return res.end(JSON.stringify({
+        success: false,
+        code: 'STRIPE_NOT_CONFIGURED',
+        error: 'Stripe checkout is not configured yet. Add STRIPE_SECRET_KEY in Vercel Environment Variables.'
+      }));
+    }
+    if (!isStripe && !MP_ACCESS_TOKEN) {
+      res.statusCode = 503;
+      return res.end(JSON.stringify({
+        success: false,
+        code: 'MP_NOT_CONFIGURED',
+        error: 'Pagamento automático ainda não configurado. Adicione MP_ACCESS_TOKEN nas variáveis de ambiente da Vercel.'
+      }));
+    }
+
     // Confirm tenant exists in Supabase
     const tenantRes = await supabaseFetch(`tenants?id=eq.${encodeURIComponent(tenantId)}&select=id,name,status&limit=1`);
     if (!tenantRes.ok || !Array.isArray(tenantRes.data) || tenantRes.data.length === 0) {
       res.statusCode = 404;
-      return res.end(JSON.stringify({ success: false, error: 'Empresa não encontrada no banco de dados.' }));
+      return res.end(JSON.stringify({ success: false, error: isStripe ? 'Company not found.' : 'Empresa não encontrada no banco de dados.' }));
     }
 
     const baseUrl = getBaseUrl(req);
+    const returnBase = `${baseUrl}/src/html/login.html`;
+
+    // ===== STRIPE (International / USD) =====
+    if (isStripe) {
+      const unitAmountCents = Math.round(plan.price_usd * 100);
+      const isRecurring = billingMode === 'recurring';
+      const params = new URLSearchParams();
+      params.set('mode', isRecurring ? 'subscription' : 'payment');
+      params.set('success_url', `${returnBase}?payment=success&provider=stripe&mode=${billingMode}&tenant_id=${encodeURIComponent(tenantId)}&lang=en`);
+      params.set('cancel_url', `${returnBase}?payment=failure&provider=stripe&mode=${billingMode}&tenant_id=${encodeURIComponent(tenantId)}&lang=en`);
+      params.set('client_reference_id', tenantId);
+      params.set('metadata[tenant_id]', tenantId);
+      params.set('metadata[plan_id]', plan.id);
+      params.set('metadata[billing_mode]', billingMode);
+      if (email && email.includes('@')) params.set('customer_email', email);
+
+      params.set('line_items[0][quantity]', '1');
+      params.set('line_items[0][price_data][currency]', 'usd');
+      params.set('line_items[0][price_data][unit_amount]', String(unitAmountCents));
+      params.set('line_items[0][price_data][product_data][name]', `Metrifique-se CRM — ${plan.name_en}${isRecurring ? ' (Monthly Subscription)' : ' (30 Days)'}`);
+      if (isRecurring) {
+        params.set('line_items[0][price_data][recurring][interval]', 'month');
+        params.set('subscription_data[metadata][tenant_id]', tenantId);
+        params.set('subscription_data[metadata][plan_id]', plan.id);
+        params.set('subscription_data[metadata][billing_mode]', 'recurring');
+      }
+
+      const stRes = await stripeFetch('/checkout/sessions', {
+        method: 'POST',
+        body: params.toString()
+      });
+
+      if (!stRes.ok || !stRes.data?.url) {
+        res.statusCode = 502;
+        return res.end(JSON.stringify({
+          success: false,
+          error: stRes.data?.error?.message || 'Failed to create Stripe Checkout session.',
+          details: stRes.data
+        }));
+      }
+
+      res.statusCode = 200;
+      return res.end(JSON.stringify({
+        success: true,
+        provider: 'stripe',
+        billing_mode: billingMode,
+        currency: 'USD',
+        plan_id: plan.id,
+        plan_name: plan.name_en,
+        amount: plan.price_usd,
+        session_id: stRes.data.id,
+        checkout_url: stRes.data.url
+      }));
+    }
+
+    // ===== MERCADO PAGO (Brazil / BRL) =====
     const notificationUrl = `${baseUrl}/api/billing/mercadopago/webhook`;
     const externalRef = `${tenantId}|${plan.id}|${billingMode}`;
-    const returnBase = `${baseUrl}/src/html/login.html`;
 
     if (billingMode === 'recurring') {
       if (!email || !email.includes('@')) {

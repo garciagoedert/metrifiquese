@@ -1216,7 +1216,14 @@
         const totalPaid = Number(data.totals?.total_paid || 0);
         const approvedCount = Number(data.totals?.approved_count || 0);
 
-        const formatBRL = (v) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const formatMoney = (v, currency = 'BRL') => {
+          const cur = String(currency || 'BRL').toUpperCase();
+          if (cur === 'USD') {
+            return `US$ ${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          }
+          return `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        };
+        const formatBRL = (v) => formatMoney(v, 'BRL');
         const formatDate = (iso) => {
           if (!iso) return '—';
           const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
@@ -1247,16 +1254,19 @@
         const paymentsHtml = payments.length === 0
           ? `<div class="text-center py-4 px-3 rounded-3 border bg-light fs-2 text-muted">
                <i class="ti ti-receipt-off d-block fs-6 mb-1 opacity-50" aria-hidden="true"></i>
-               Nenhum pagamento registrado no Mercado Pago para esta empresa ainda.
+               Nenhum pagamento registrado (Mercado Pago / Stripe) para esta empresa ainda.
              </div>`
           : payments.map(p => `
               <div class="mq-pay-row">
                 <div class="min-w-0">
-                  <div class="fw-semibold fs-2 text-dark text-truncate">${esc(p.method)}${p.installments > 1 ? ` · ${p.installments}x` : ''}</div>
+                  <div class="fw-semibold fs-2 text-dark text-truncate">
+                    ${esc(p.method)}${p.installments > 1 ? ` · ${p.installments}x` : ''}
+                    <span class="badge bg-light text-muted border ms-1 fs-1">${p.provider === 'stripe' ? 'Stripe' : 'MP'}</span>
+                  </div>
                   <div class="mq-pay-meta">${esc(formatDate(p.date))} · ID ${esc(p.id)}</div>
                 </div>
                 <div class="text-end flex-shrink-0">
-                  <div class="mq-pay-amount">${esc(formatBRL(p.amount))}</div>
+                  <div class="mq-pay-amount">${esc(formatMoney(p.amount, p.currency))}</div>
                   <div class="mt-1">${statusBadge(p.status)}</div>
                 </div>
               </div>

@@ -355,6 +355,10 @@
       }
 
       async function startMercadoPagoCheckout(tenantId, email, planId, billingMode) {
+        const locale = (window.mqI18n && typeof window.mqI18n.getLocale === 'function')
+          ? window.mqI18n.getLocale()
+          : 'pt-BR';
+        const isEn = locale === 'en';
         const res = await fetch('/api/billing/checkout', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -362,15 +366,46 @@
             tenant_id: tenantId,
             email,
             plan_id: planId,
-            billing_mode: billingMode
+            billing_mode: billingMode,
+            locale,
+            provider: isEn ? 'stripe' : 'mercadopago'
           })
         });
         const data = await res.json();
         if (!res.ok || !data.checkout_url) {
-          throw new Error(data.error || 'Não foi possível iniciar o pagamento.');
+          throw new Error(data.error || (isEn ? 'Could not start checkout.' : 'Não foi possível iniciar o pagamento.'));
         }
         window.location.href = data.checkout_url;
       }
+
+      function syncCheckoutLabelsByLocale() {
+        const isEn = window.mqI18n && window.mqI18n.getLocale() === 'en';
+        if (btnGoCheckout && !btnGoCheckout.disabled) {
+          btnGoCheckout.innerText = isEn ? 'Pay with Stripe' : 'Pagar com Mercado Pago';
+        }
+        const optTexts = {
+          'signup-plan-select': isEn
+            ? ['Professional Plan — $59/mo', 'Enterprise Plan — $119/mo']
+            : ['Plano Profissional — R$ 297/mês', 'Plano Enterprise — R$ 597/mês'],
+          'checkout-plan-select': isEn
+            ? ['Professional Plan — $59/mo', 'Enterprise Plan — $119/mo']
+            : ['Plano Profissional — R$ 297/mês', 'Plano Enterprise — R$ 597/mês'],
+          'signup-billing-mode': isEn
+            ? ['Monthly one-time (Card — 30 days)', 'Recurring subscription (Auto-renew)']
+            : ['Mensal avulso (Pix ou Cartão — 30 dias)', 'Assinatura recorrente (Cartão automático)'],
+          'checkout-billing-mode': isEn
+            ? ['Monthly one-time (Card — 30 days)', 'Recurring subscription (Auto-renew)']
+            : ['Mensal avulso (Pix ou Cartão — 30 dias)', 'Assinatura recorrente (Cartão automático)']
+        };
+        Object.entries(optTexts).forEach(([id, labels]) => {
+          const sel = document.getElementById(id);
+          if (!sel || sel.options.length < 2) return;
+          sel.options[0].text = labels[0];
+          sel.options[1].text = labels[1];
+        });
+      }
+      syncCheckoutLabelsByLocale();
+      window.addEventListener('mq-locale-changed', syncCheckoutLabelsByLocale);
 
       if (btnGoCheckout) {
         btnGoCheckout.addEventListener('click', async () => {
@@ -550,7 +585,10 @@
             const billingMode = document.getElementById('signup-billing-mode')?.value || 'monthly';
             const signupResult = await window.crmStore.signUpWithEmail(email, password, fullName, { planId, billingMode });
 
-            successBox.innerText = 'Conta criada! Redirecionando para o checkout do Mercado Pago...';
+            const isEn = window.mqI18n && window.mqI18n.getLocale() === 'en';
+            successBox.innerText = isEn
+              ? 'Account created! Redirecting to Stripe Checkout...'
+              : 'Conta criada! Redirecionando para o checkout do Mercado Pago...';
             successBox.classList.remove('d-none');
             showCheckoutPrompt(signupResult.tenant.id, signupResult.user.email, planId, billingMode);
 
