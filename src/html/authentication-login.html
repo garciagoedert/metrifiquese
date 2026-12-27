@@ -241,6 +241,19 @@
                     <span id="login-pw-warning" class="visually-hidden">Atenção: ao exibir sua senha, outra pessoa próxima pode vê-la na tela.</span>
                   </div>
 
+                  <div class="mb-3 d-none" id="signup-plan-group">
+                    <label for="signup-plan-select" class="form-label fw-semibold" style="color: var(--mq-ink);">Plano *</label>
+                    <select id="signup-plan-select" class="form-select form-control-minimal mb-2">
+                      <option value="professional">Plano Profissional — R$ 297/mês</option>
+                      <option value="enterprise">Plano Enterprise — R$ 597/mês</option>
+                    </select>
+                    <label for="signup-billing-mode" class="form-label fw-semibold" style="color: var(--mq-ink);">Forma de cobrança *</label>
+                    <select id="signup-billing-mode" class="form-select form-control-minimal">
+                      <option value="monthly">Mensal avulso (Pix ou Cartão — 30 dias)</option>
+                      <option value="recurring">Assinatura recorrente (Cartão automático)</option>
+                    </select>
+                  </div>
+
                   <div class="form-check mb-4">
                     <input class="form-check-input" type="checkbox" id="rememberMe" checked>
                     <label class="form-check-label fs-2" for="rememberMe" style="color: var(--mq-ink-soft);">
@@ -252,6 +265,24 @@
                     <i class="ti ti-login fs-5" aria-hidden="true"></i>
                     <span id="btn-submit-text">Entrar no CRM</span>
                   </button>
+
+                  <div id="payment-checkout-box" class="d-none border rounded-4 p-3 mb-3" style="background: var(--mq-surface-soft); border-color: var(--mq-line) !important;">
+                    <div class="d-flex align-items-center gap-2 mb-2">
+                      <i class="ti ti-credit-card text-emerald fs-5" aria-hidden="true"></i>
+                      <strong class="fs-2" style="color: var(--mq-ink);">Finalize o pagamento para liberar o acesso</strong>
+                    </div>
+                    <select id="checkout-plan-select" class="form-select form-select-sm mb-2">
+                      <option value="professional">Plano Profissional — R$ 297/mês</option>
+                      <option value="enterprise">Plano Enterprise — R$ 597/mês</option>
+                    </select>
+                    <select id="checkout-billing-mode" class="form-select form-select-sm mb-3">
+                      <option value="monthly">Mensal avulso (Pix ou Cartão — 30 dias)</option>
+                      <option value="recurring">Assinatura recorrente (Cartão automático)</option>
+                    </select>
+                    <button type="button" id="btn-go-checkout" class="btn btn-black-lg w-100 py-2 fs-2">
+                      Pagar com Mercado Pago
+                    </button>
+                  </div>
 
                   <div class="text-center">
                     <small class="d-block" style="color: var(--mq-ink-soft);">Autenticação alimentada por <strong style="color: var(--mq-ink);">Supabase Cloud</strong></small>
@@ -301,6 +332,9 @@
       const tabSignIn = document.getElementById('btn-tab-signin');
       const tabSignUp = document.getElementById('btn-tab-signup');
       const nameGroup = document.getElementById('fullname-group');
+      const planGroup = document.getElementById('signup-plan-group');
+      const checkoutBox = document.getElementById('payment-checkout-box');
+      const btnGoCheckout = document.getElementById('btn-go-checkout');
       const authTitle = document.getElementById('auth-title');
       const authSubtitle = document.getElementById('auth-subtitle');
       const submitBtnText = document.getElementById('btn-submit-text');
@@ -309,11 +343,82 @@
       const passwordField = document.getElementById('login-password');
       const togglePwBtn = document.getElementById('toggle-login-password');
 
-      // Check if redirected due to account suspension
+      let pendingTenantId = null;
+      let pendingEmail = null;
+
+      function showCheckoutPrompt(tenantId, email, planId, billingMode) {
+        pendingTenantId = tenantId || null;
+        pendingEmail = email || null;
+        if (planId) document.getElementById('checkout-plan-select').value = planId;
+        if (billingMode) document.getElementById('checkout-billing-mode').value = billingMode;
+        if (checkoutBox) checkoutBox.classList.remove('d-none');
+      }
+
+      async function startMercadoPagoCheckout(tenantId, email, planId, billingMode) {
+        const res = await fetch('/api/billing/checkout', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            tenant_id: tenantId,
+            email,
+            plan_id: planId,
+            billing_mode: billingMode
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.checkout_url) {
+          throw new Error(data.error || 'Não foi possível iniciar o pagamento.');
+        }
+        window.location.href = data.checkout_url;
+      }
+
+      if (btnGoCheckout) {
+        btnGoCheckout.addEventListener('click', async () => {
+          alertBox.classList.add('d-none');
+          const planId = document.getElementById('checkout-plan-select').value;
+          const billingMode = document.getElementById('checkout-billing-mode').value;
+          btnGoCheckout.disabled = true;
+          btnGoCheckout.innerText = 'Redirecionando...';
+          try {
+            await startMercadoPagoCheckout(
+              pendingTenantId,
+              pendingEmail || document.getElementById('login-email').value.trim(),
+              planId,
+              billingMode
+            );
+          } catch (err) {
+            alertBox.innerText = err.message || 'Erro ao iniciar pagamento.';
+            alertBox.classList.remove('d-none');
+            btnGoCheckout.disabled = false;
+            btnGoCheckout.innerText = 'Pagar com Mercado Pago';
+          }
+        });
+      }
+
+      // Check URL status params (suspended, payment required, expired, payment return)
       const urlParams = new URLSearchParams(window.location.search);
-      if (urlParams.get('reason') === 'suspended') {
+      const reason = urlParams.get('reason');
+      const paymentReturn = urlParams.get('payment');
+      if (reason === 'suspended') {
         alertBox.innerText = 'Sua empresa está temporariamente suspensa por pendência financeira. Entre em contato com o suporte ou setor financeiro para reativar seu acesso.';
         alertBox.classList.remove('d-none');
+      } else if (reason === 'payment_required' || reason === 'expired') {
+        alertBox.innerText = reason === 'expired'
+          ? 'Sua mensalidade venceu. Renove o pagamento abaixo para reativar seu acesso imediatamente.'
+          : 'Pagamento pendente. Conclua o pagamento abaixo para liberar seu acesso ao CRM.';
+        alertBox.classList.remove('d-none');
+        showCheckoutPrompt(urlParams.get('tenant_id'), urlParams.get('email'));
+      }
+      if (paymentReturn === 'success') {
+        successBox.innerText = 'Pagamento confirmado! Se a liberação não acontecer em alguns segundos, atualize a página e faça login.';
+        successBox.classList.remove('d-none');
+      } else if (paymentReturn === 'pending') {
+        alertBox.innerText = 'Pagamento em processamento (ex.: Pix/Boleto). Assim que for aprovado, seu acesso será liberado automaticamente.';
+        alertBox.classList.remove('d-none');
+      } else if (paymentReturn === 'failure') {
+        alertBox.innerText = 'O pagamento não foi concluído. Tente novamente abaixo.';
+        alertBox.classList.remove('d-none');
+        showCheckoutPrompt(urlParams.get('tenant_id'), urlParams.get('email'));
       }
 
       if (togglePwBtn && passwordField) {
@@ -334,6 +439,7 @@
         tabSignUp.className = 'btn auth-tab-btn inactive w-50';
         tabSignUp.setAttribute('aria-selected', 'false');
         nameGroup.classList.add('d-none');
+        if (planGroup) planGroup.classList.add('d-none');
         if (passwordField) passwordField.setAttribute('autocomplete', 'current-password');
         authTitle.innerText = 'Acessar Metrifique-se CRM';
         authSubtitle.innerText = 'Entre com suas credenciais salvas na nuvem';
@@ -347,10 +453,12 @@
         tabSignIn.className = 'btn auth-tab-btn inactive w-50';
         tabSignIn.setAttribute('aria-selected', 'false');
         nameGroup.classList.remove('d-none');
+        if (planGroup) planGroup.classList.remove('d-none');
+        if (checkoutBox) checkoutBox.classList.add('d-none');
         if (passwordField) passwordField.setAttribute('autocomplete', 'new-password');
         authTitle.innerText = 'Criar Nova Conta';
-        authSubtitle.innerText = 'Cadastre-se na plataforma com Supabase Auth';
-        submitBtnText.innerText = 'Cadastrar e Acessar';
+        authSubtitle.innerText = 'Escolha seu plano e finalize no Mercado Pago';
+        submitBtnText.innerText = 'Cadastrar e Ir para Pagamento';
       });
 
       // Native dialog for Forgot Password
@@ -438,24 +546,42 @@
             if (!fullName) {
               throw new Error('Por favor, informe seu nome completo.');
             }
-            await window.crmStore.signUpWithEmail(email, password, fullName);
-            successBox.innerText = 'Conta criada com sucesso! Redirecionando para o CRM...';
+            const planId = document.getElementById('signup-plan-select')?.value || 'professional';
+            const billingMode = document.getElementById('signup-billing-mode')?.value || 'monthly';
+            const signupResult = await window.crmStore.signUpWithEmail(email, password, fullName, { planId, billingMode });
+
+            successBox.innerText = 'Conta criada! Redirecionando para o checkout do Mercado Pago...';
             successBox.classList.remove('d-none');
+            showCheckoutPrompt(signupResult.tenant.id, signupResult.user.email, planId, billingMode);
+
+            try {
+              await startMercadoPagoCheckout(signupResult.tenant.id, signupResult.user.email, planId, billingMode);
+              return;
+            } catch (payErr) {
+              successBox.classList.add('d-none');
+              alertBox.innerText = payErr.message || 'Conta criada, mas o checkout não pôde ser iniciado agora.';
+              alertBox.classList.remove('d-none');
+              btn.disabled = false;
+              submitBtnText.innerText = 'Cadastrar e Ir para Pagamento';
+              return;
+            }
           } else {
             await window.crmStore.loginWithEmail(email, password);
             successBox.innerText = 'Login realizado com sucesso! Carregando dashboard...';
             successBox.classList.remove('d-none');
+            setTimeout(() => {
+              window.location.href = './dashboard.html';
+            }, 800);
           }
-
-          setTimeout(() => {
-            window.location.href = './dashboard.html';
-          }, 800);
 
         } catch (err) {
           alertBox.innerText = err.message || 'Erro ao realizar autenticação.';
           alertBox.classList.remove('d-none');
+          if (err && err.code === 'PAYMENT_REQUIRED') {
+            showCheckoutPrompt(err.tenantId, err.email || email);
+          }
           btn.disabled = false;
-          submitBtnText.innerText = isSignUpMode ? 'Cadastrar e Acessar' : 'Entrar no CRM';
+          submitBtnText.innerText = isSignUpMode ? 'Cadastrar e Ir para Pagamento' : 'Entrar no CRM';
         }
       });
     });

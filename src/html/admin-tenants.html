@@ -538,6 +538,7 @@
               <label for="edit-tenant-status" class="form-label">Status do acesso *</label>
               <select id="edit-tenant-status" class="form-select" required>
                 <option value="active">Ativo (liberado)</option>
+                <option value="pending_payment">Aguardando pagamento (bloqueado)</option>
                 <option value="suspended">Suspenso (bloqueado)</option>
               </select>
             </div>
@@ -834,6 +835,7 @@
           const planBadge = (t.plan && t.plan.includes('Enterprise')) ? 'bg-light-primary text-primary' : 'bg-light-info text-info';
           const tenantUsers = window.crmStore.getUsersByTenant(t.id);
           const isSuspended = t.status === 'suspended';
+          const isPendingPayment = t.status === 'pending_payment';
           const priceDisplay = (t.monthly_price !== undefined ? parseFloat(t.monthly_price) : (t.plan.includes('Enterprise') ? 597 : 297));
           const safeHexColor = /^#[0-9a-fA-F]{6}$/.test(t.primary_color || '') ? t.primary_color : '#143E2B';
           const safeTenantId = escAttr(t.id);
@@ -894,7 +896,9 @@
               </td>
               <td data-label="Status Acesso">
                 ${isSuspended ? 
-                  '<span class="badge bg-light-danger text-danger px-3 py-1-5 fw-bold"><i class="ti ti-ban me-1" aria-hidden="true"></i>Suspenso</span>' : 
+                  '<span class="badge bg-light-danger text-danger px-3 py-1-5 fw-bold"><i class="ti ti-ban me-1" aria-hidden="true"></i>Suspenso</span>' :
+                  isPendingPayment ?
+                  '<span class="badge bg-light-warning text-warning px-3 py-1-5 fw-bold"><i class="ti ti-clock-dollar me-1" aria-hidden="true"></i>Aguardando pag.</span>' :
                   '<span class="badge bg-light-success text-success px-3 py-1-5 fw-bold"><i class="ti ti-check me-1" aria-hidden="true"></i>Ativo</span>'}
               </td>
               <td data-label="Ações do Super Admin" class="text-end pe-4">

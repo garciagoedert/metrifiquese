@@ -672,7 +672,7 @@ class LocalCRMStore {
           return;
         }
 
-        // Verify if tenant is suspended (except for Master Super Admin)
+        // Verify if tenant is suspended or awaiting payment (except for Master Super Admin)
         const user = this.getUser();
         const tenantId = this.getActiveTenantId();
         const isSuperAdmin = user && (user.is_super_admin || user.email === 'paulo@southsea.com.br');
@@ -683,6 +683,16 @@ class LocalCRMStore {
           if (tenant && tenant.status === 'suspended') {
             this.logout();
             window.location.href = '/src/html/login.html?reason=suspended';
+            return;
+          }
+          const isMonthlyExpired = tenant && tenant.billing_mode === 'monthly' && tenant.next_billing_date &&
+            new Date(`${tenant.next_billing_date}T23:59:59Z`).getTime() < Date.now();
+          if (tenant && (tenant.status === 'pending_payment' || isMonthlyExpired)) {
+            const emailParam = encodeURIComponent(user?.email || '');
+            const tidParam = encodeURIComponent(tenant.id || tenantId || '');
+            this.logout();
+            window.location.href = `/src/html/login.html?reason=${isMonthlyExpired ? 'expired' : 'payment_required'}&tenant_id=${tidParam}&email=${emailParam}`;
+            return;
           }
         }
       }
@@ -1270,6 +1280,17 @@ class LocalCRMStore {
       if (tenant && tenant.status === 'suspended' && !isSuperAdmin) {
         throw new Error(`Acesso suspenso: A conta da empresa "${tenant.name}" encontra-se temporariamente suspensa por pendência financeira. Entre em contato com o suporte ou financeiro.`);
       }
+      const localMonthlyExpired = tenant && tenant.billing_mode === 'monthly' && tenant.next_billing_date &&
+        new Date(`${tenant.next_billing_date}T23:59:59Z`).getTime() < Date.now();
+      if (tenant && (tenant.status === 'pending_payment' || localMonthlyExpired) && !isSuperAdmin) {
+        const payErr = new Error(localMonthlyExpired
+          ? `Sua mensalidade da empresa "${tenant.name}" venceu. Renove o pagamento para reativar seu acesso.`
+          : `Pagamento pendente: conclua o pagamento da empresa "${tenant.name}" para liberar o acesso ao CRM.`);
+        payErr.code = 'PAYMENT_REQUIRED';
+        payErr.tenantId = tenant.id;
+        payErr.email = cleanEmail;
+        throw payErr;
+      }
 
       matchedUser.crm_role = this._resolveProfileCrmRole(matchedUser);
 
@@ -1313,6 +1334,17 @@ class LocalCRMStore {
           if (tenant && tenant.status === 'suspended' && !isSuperAdmin) {
             throw new Error(`Acesso suspenso: A conta da empresa "${tenant.name}" encontra-se temporariamente suspensa por pendência financeira. Entre em contato com o suporte ou financeiro.`);
           }
+          const remoteMonthlyExpired = tenant && tenant.billing_mode === 'monthly' && tenant.next_billing_date &&
+            new Date(`${tenant.next_billing_date}T23:59:59Z`).getTime() < Date.now();
+          if (tenant && (tenant.status === 'pending_payment' || remoteMonthlyExpired) && !isSuperAdmin) {
+            const payErr = new Error(remoteMonthlyExpired
+              ? `Sua mensalidade da empresa "${tenant.name}" venceu. Renove o pagamento para reativar seu acesso.`
+              : `Pagamento pendente: conclua o pagamento da empresa "${tenant.name}" para liberar o acesso ao CRM.`);
+            payErr.code = 'PAYMENT_REQUIRED';
+            payErr.tenantId = tenant.id;
+            payErr.email = cleanEmail;
+            throw payErr;
+          }
 
           const resolvedRole = this._resolveProfileCrmRole(p);
           const localUser = {
@@ -1344,7 +1376,7 @@ class LocalCRMStore {
           return { user: localUser, session: null };
         }
       } catch (err) {
-        if (err.message && (err.message.includes('Acesso suspenso') || err.message.includes('Senha incorreta'))) throw err;
+        if (err.message && (err.message.includes('Acesso suspenso') || err.message.includes('Senha incorreta') || err.code === 'PAYMENT_REQUIRED')) throw err;
         console.warn('[Supabase Sync Auth Fallback Warning]', err);
       }
     }
@@ -1413,30 +1445,43 @@ class LocalCRMStore {
     };
   }
 
-  async signUpWithEmail(email, password, fullName) {
+  async signUpWithEmail(email, password, fullName, options = {}) {
+    const cleanEmail = String(email || '').trim().toLowerCase();
+    const cleanName = String(fullName || '').trim();
+    if (!cleanName) throw new Error('Por favor, informe seu nome completo.');
+    if (!cleanEmail || !cleanEmail.includes('@')) throw new Error('Informe um e-mail válido.');
+    if (!password || String(password).length < 6) throw new Error('A senha deve ter pelo menos 6 caracteres.');
+
+    const planId = options.planId === 'enterprise' ? 'enterprise' : 'professional';
+    const planName = planId === 'enterprise' ? 'Plano Enterprise' : 'Plano Profissional';
+    const planPrice = planId === 'enterprise' ? 597.00 : 297.00;
+    const billingMode = options.billingMode === 'recurring' ? 'recurring' : 'monthly';
+
     const data = this.getData();
     const newTenantId = 'tenant-' + Date.now();
-    const slug = fullName.toLowerCase().replace(/[^a-z0-9]/g, '-');
+    const slug = cleanName.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '') || 'empresa';
 
     const newTenant = {
       id: newTenantId,
-      name: fullName + ' CRM',
-      slug: slug,
+      name: cleanName + ' CRM',
+      slug: `${slug}-${Date.now().toString().slice(-4)}`,
       logo_url: '/src/assets/images/logos/logoblack.png',
-      primary_color: '#143E2B',
-      custom_domain: `${slug}.metrifiquese.com.br`,
-      plan: 'Plano Agência Whitelabel',
-      monthly_price: 297.00,
-      status: 'active',
+      primary_color: '#0D0D0D',
+      secondary_color: '#171717',
+      custom_domain: `${slug}.metrifiquese.online`,
+      plan: planName,
+      monthly_price: planPrice,
+      status: 'pending_payment',
+      billing_mode: billingMode,
       created_at: new Date().toISOString()
     };
 
     const newUserObj = {
       id: 'user-' + Date.now(),
       tenant_id: newTenantId,
-      email: email,
+      email: cleanEmail,
       password: password,
-      full_name: fullName,
+      full_name: cleanName,
       role: 'Administrador',
       crm_role: 'admin',
       is_super_admin: false,
@@ -1447,14 +1492,50 @@ class LocalCRMStore {
     if (!data.users) data.users = [];
     data.tenants.push(newTenant);
     data.users.push(newUserObj);
-
-    data.session = {
-      user: newUserObj,
-      active_tenant_id: newTenantId,
-      is_authenticated: true
-    };
+    // Do NOT authenticate until payment is confirmed (or Super Admin activates manually)
     this.saveData(data);
-    return { user: newUserObj, session: null };
+
+    if (supabaseClient) {
+      const coreTenant = {
+        id: newTenant.id,
+        name: newTenant.name,
+        slug: newTenant.slug,
+        logo_url: newTenant.logo_url,
+        primary_color: newTenant.primary_color,
+        secondary_color: newTenant.secondary_color,
+        custom_domain: newTenant.custom_domain,
+        plan: newTenant.plan,
+        monthly_price: newTenant.monthly_price,
+        status: 'pending_payment',
+        created_at: newTenant.created_at
+      };
+      const { error: tErr } = await supabaseClient.from('tenants').upsert([{ ...coreTenant, billing_mode: billingMode }]);
+      if (tErr) {
+        const { error: tFallbackErr } = await supabaseClient.from('tenants').upsert([coreTenant]);
+        if (tFallbackErr) console.warn('[Supabase Signup Tenant Error]', tFallbackErr);
+      }
+
+      const { error: pErr } = await supabaseClient.from('profiles').upsert([{
+        id: newUserObj.id,
+        tenant_id: newUserObj.tenant_id,
+        full_name: newUserObj.full_name,
+        email: newUserObj.email,
+        role: newUserObj.role,
+        crm_role: 'admin',
+        password: newUserObj.password,
+        avatar_url: newUserObj.avatar_url
+      }]);
+      if (pErr) console.warn('[Supabase Signup Profile Error]', pErr);
+    }
+
+    return {
+      user: newUserObj,
+      tenant: newTenant,
+      session: null,
+      requiresPayment: true,
+      planId,
+      billingMode
+    };
   }
 
   async logout() {
