@@ -8,6 +8,7 @@
   'use strict';
 
   const STORAGE_KEY = 'mq_locale';
+  const GEO_CACHE_KEY = 'mq_geo_locale';
   const DEFAULT_LOCALE = 'pt-BR';
   const SUPPORTED_LOCALES = ['pt-BR', 'en'];
 
@@ -771,6 +772,29 @@
   let pendingApply = false;
   let isApplying = false;
 
+  function hasExplicitPreference() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const q = (params.get('lang') || '').toLowerCase();
+      if (q === 'en' || q === 'en-us' || q === 'pt' || q === 'pt-br') return true;
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (SUPPORTED_LOCALES.includes(saved)) return true;
+    } catch (_) {
+      // ignore storage errors
+    }
+    return false;
+  }
+
+  function detectBrowserLocale() {
+    try {
+      const lang = (navigator.language || (navigator.languages && navigator.languages[0]) || '').toLowerCase();
+      if (lang) return lang.startsWith('pt') ? 'pt-BR' : 'en';
+    } catch (_) {
+      // ignore navigator errors
+    }
+    return DEFAULT_LOCALE;
+  }
+
   function detectInitialLocale() {
     try {
       const params = new URLSearchParams(window.location.search);
@@ -785,10 +809,59 @@
       }
       const saved = localStorage.getItem(STORAGE_KEY);
       if (SUPPORTED_LOCALES.includes(saved)) return saved;
+
+      const geoCached = sessionStorage.getItem(GEO_CACHE_KEY);
+      if (SUPPORTED_LOCALES.includes(geoCached)) return geoCached;
     } catch (_) {
       // ignore storage errors
     }
     return DEFAULT_LOCALE;
+  }
+
+  async function detectGeoLocaleIfNeeded() {
+    if (hasExplicitPreference()) return;
+    try {
+      const cached = sessionStorage.getItem(GEO_CACHE_KEY);
+      if (SUPPORTED_LOCALES.includes(cached)) {
+        if (cached !== currentLocale) {
+          currentLocale = cached;
+          apply(document.body);
+          window.dispatchEvent(new CustomEvent('mq-locale-changed', { detail: { locale: cached, source: 'geo-cache' } }));
+        }
+        return;
+      }
+    } catch (_) {
+      // ignore storage errors
+    }
+
+    let resolved = null;
+    try {
+      const res = await fetch('/api/geo', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data && SUPPORTED_LOCALES.includes(data.locale)) {
+          resolved = data.locale;
+        }
+      }
+    } catch (_) {
+      // offline or non-Vercel environment: fall back below
+    }
+
+    if (!resolved) {
+      resolved = detectBrowserLocale();
+    }
+
+    try {
+      sessionStorage.setItem(GEO_CACHE_KEY, resolved);
+    } catch (_) {
+      // ignore storage errors
+    }
+
+    if (!hasExplicitPreference() && resolved !== currentLocale) {
+      currentLocale = resolved;
+      apply(document.body);
+      window.dispatchEvent(new CustomEvent('mq-locale-changed', { detail: { locale: resolved, source: 'geo' } }));
+    }
   }
 
   let currentLocale = detectInitialLocale();
@@ -1094,6 +1167,7 @@
     injectToggle();
     apply(document.body);
     startObserver();
+    detectGeoLocaleIfNeeded();
   }
 
   if (document.readyState === 'loading') {
