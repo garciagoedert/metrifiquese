@@ -10,11 +10,13 @@ const SUPABASE_KEY = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_
 const TENANT_CACHE = {
   'tenant-1785603277353': {
     name: 'RCA Advocacia',
+    slug: 'rca',
     pipelineId: 'pipe-tenant-1785603277353',
     stageId: 'stage-tenant-1785603277353-1' // Novo Lead
   },
   'tenant-demo-001': {
     name: 'Metrifique-se CRM (Master)',
+    slug: 'metrifiquese-master',
     pipelineId: 'pipe-1',
     stageId: 'stage-1' // Novo Lead
   }
@@ -79,11 +81,26 @@ async function resolveTenant(reqQuery, body) {
 }
 
 /**
- * Obtém ou descobre o pipeline e estágio inicial do tenant
+ * Obtém ou descobre o nome, slug, pipeline e estágio inicial do tenant
  */
 async function getPipelineForTenant(tenantId) {
   if (TENANT_CACHE[tenantId]) {
     return TENANT_CACHE[tenantId];
+  }
+
+  let tenantName = 'Lead Inbound';
+  let tenantSlug = 'crm';
+
+  try {
+    const { ok: tOk, data: tData } = await supabaseFetch(
+      `tenants?id=eq.${encodeURIComponent(tenantId)}&select=id,name,slug&limit=1`
+    );
+    if (tOk && Array.isArray(tData) && tData.length > 0) {
+      if (tData[0].name) tenantName = tData[0].name;
+      if (tData[0].slug) tenantSlug = tData[0].slug;
+    }
+  } catch (e) {
+    console.warn('[Webhook] Erro ao buscar dados do tenant:', e);
   }
 
   try {
@@ -98,7 +115,8 @@ async function getPipelineForTenant(tenantId) {
       const stageId = stages[0]?.id || `stage-${tenantId}-1`;
 
       const resolved = {
-        name: 'Funil Padrão',
+        name: tenantName,
+        slug: tenantSlug,
         pipelineId: pipe.id,
         stageId: stageId
       };
@@ -111,7 +129,8 @@ async function getPipelineForTenant(tenantId) {
 
   // Fallback se não encontrar
   return {
-    name: 'Funil Padrão',
+    name: tenantName,
+    slug: tenantSlug,
     pipelineId: `pipe-${tenantId}`,
     stageId: `stage-${tenantId}-1`
   };
@@ -235,17 +254,26 @@ async function handleLeadsWebhook(req, res) {
       }));
     }
 
+    // Resolver Tenant e metadados da empresa
+    const urlQuery = req.query || {};
+    const tenantId = await resolveTenant(urlQuery, rawBody);
+    const pipelineInfo = await getPipelineForTenant(tenantId);
+    const tenantSlug = (pipelineInfo.slug || 'crm').toLowerCase().replace(/[^a-z0-9-]/g, '');
+
     // A tabela `leads` no Supabase exige `email NOT NULL`.
-    // Se o lead veio do WhatsApp sem e-mail, geramos um identificador amigável.
+    // Se o lead veio do WhatsApp/Instagram sem e-mail, geramos um identificador amigável por tenant.
     if (!email || !email.includes('@')) {
-      email = cleanPhoneDigits 
-        ? `${cleanPhoneDigits}@lead.rcaadvocacia.com.br` 
-        : `lead-${Date.now()}@metrifiquese.com.br`;
+      const emailDomain = tenantId === 'tenant-1785603277353'
+        ? 'lead.rcaadvocacia.com.br'
+        : `lead.${tenantSlug}.metrifiquese.online`;
+      email = cleanPhoneDigits
+        ? `${cleanPhoneDigits}@${emailDomain}`
+        : `lead-${Date.now()}@${emailDomain}`;
     }
 
     // Detalhes do Caso e Qualificação
-    const areaInteresse = leadData.area_interesse || leadData.area || '';
-    const resumoCaso = leadData.resumo_caso || leadData.caso || leadData.mensagem || '';
+    const areaInteresse = leadData.area_interesse || leadData.area || leadData.interesse || '';
+    const resumoCaso = leadData.resumo_caso || leadData.caso || leadData.mensagem || leadData.notes || '';
     const respostasTriagem = Array.isArray(leadData.respostas_triagem) ? leadData.respostas_triagem : [];
     const qualificacao = (leadData.qualificacao || 'media').toLowerCase();
     const dataCaptura = leadData.data_captura || new Date().toISOString();
@@ -262,11 +290,6 @@ async function handleLeadsWebhook(req, res) {
     const landingPage = trackingData.landing_page || leadData.landing_page || '';
     const pageTitle = trackingData.page_title || leadData.page_title || '';
 
-    // Resolver Tenant
-    const urlQuery = req.query || {};
-    const tenantId = await resolveTenant(urlQuery, rawBody);
-    const pipelineInfo = await getPipelineForTenant(tenantId);
-
     // Calcular Score do Lead
     let score = 30;
     if (qualificacao === 'alta') score = 65;
@@ -274,14 +297,16 @@ async function handleLeadsWebhook(req, res) {
     else if (qualificacao === 'baixa') score = 20;
 
     if (resumoCaso && resumoCaso.length > 10) score += 10;
-    if (gclid || utmCampaign) score += 10; // Tráfego pago com intenção
+    if (gclid || fbclid || utmCampaign) score += 10; // Tráfego pago com intenção
 
-    // Normalizar origem canônica do CRM (Google Ads, Indicação, Consulta, Orgânico, Administração)
+    // Normalizar origem canônica do CRM (Google Ads, Instagram / Meta Ads, Indicação, Consulta, Orgânico, Administração)
     const rawOriginHints = [
       leadData.origem,
       leadData.origin,
+      leadData.source,
       utmSource,
       gclid ? 'google_ads' : '',
+      fbclid ? 'instagram' : '',
       origemSistema
     ].filter(Boolean).map(v => String(v).trim());
 
@@ -290,6 +315,10 @@ async function handleLeadsWebhook(req, res) {
       const lower = hint.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
       if (lower.includes('google') || lower.includes('gclid') || lower.includes('adwords') || lower === 'cpc') {
         canonicalSource = 'Google Ads';
+        break;
+      }
+      if (lower.includes('instagram') || lower.includes('insta') || lower.includes('meta') || lower.includes('facebook') || lower.includes('fbclid') || lower === 'fb' || lower === 'ig') {
+        canonicalSource = 'Instagram / Meta Ads';
         break;
       }
       if (lower.includes('indic') || lower.includes('refer')) {
@@ -306,8 +335,19 @@ async function handleLeadsWebhook(req, res) {
       }
     }
 
+    // Etiqueta de canal de entrada
+    const lowerOrigemSistema = String(origemSistema || '').toLowerCase();
+    const channelLabel = lowerOrigemSistema.includes('instagram') || lowerOrigemSistema.includes('meta') || lowerOrigemSistema.includes('manychat')
+      ? 'Instagram'
+      : lowerOrigemSistema.includes('google')
+        ? 'Google Ads'
+        : lowerOrigemSistema.includes('whatsapp') || lowerOrigemSistema.includes('chatbot')
+          ? 'Chatbot WhatsApp'
+          : 'Webhook / Integração';
+
     // Tags Contextualizadas (começando pela tag canônica de origem)
-    const tags = [canonicalSource, 'Chatbot WhatsApp'];
+    const tags = [canonicalSource];
+    if (channelLabel && channelLabel !== canonicalSource) tags.push(channelLabel);
     if (areaInteresse) tags.push(areaInteresse);
     if (qualificacao) tags.push(`Qualificação: ${qualificacao.toUpperCase()}`);
     if (utmSource) tags.push(`UTM: ${utmSource}`);
@@ -321,14 +361,14 @@ async function handleLeadsWebhook(req, res) {
     // Montar Atividade Histórica Inicial
     const initialActivity = {
       id: `act-${Date.now()}`,
-      type: 'whatsapp',
-      title: 'Captura via Chatbot WhatsApp (RCA Advocacia)',
-      desc: `Área de Interesse: ${areaInteresse || 'Geral'} | Resumo: ${resumoCaso || 'Não detalhado'} | Origem: ${canonicalSource}`,
-      text: `Área de Interesse: ${areaInteresse || 'Geral'}\n` +
-            `Resumo do Caso: ${resumoCaso || 'Não detalhado'}\n` +
+      type: channelLabel === 'Chatbot WhatsApp' ? 'whatsapp' : 'lead',
+      title: `Captura via ${channelLabel} (${pipelineInfo.name})`,
+      desc: `Interesse: ${areaInteresse || 'Geral'} | Resumo: ${resumoCaso || 'Não detalhado'} | Origem: ${canonicalSource}`,
+      text: `Interesse: ${areaInteresse || 'Geral'}\n` +
+            `Resumo: ${resumoCaso || 'Não detalhado'}\n` +
             (respostas_triagem_formatada(respostasTriagem) ? `Triagem: ${respostas_triagem_formatada(respostasTriagem)}\n` : '') +
-            `Rastreamento: ${utmSource ? `${utmSource} / ${utmCampaign}` : 'Direto/Orgânico'}${gclid ? ` (GCLID: ${gclid})` : ''}`,
-      user: 'Chatbot IA',
+            `Rastreamento: ${utmSource ? `${utmSource} / ${utmCampaign}` : 'Direto/Orgânico'}${gclid ? ` (GCLID: ${gclid})` : ''}${fbclid ? ` (FBCLID: ${fbclid})` : ''}`,
+      user: 'Integração Inbound',
       created_at: new Date().toISOString(),
       date: new Date().toLocaleDateString('pt-BR') + ' às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
     };
@@ -367,8 +407,8 @@ async function handleLeadsWebhook(req, res) {
       name: nome,
       email: email,
       phone: rawPhone,
-      company: 'RCA Advocacia',
-      job_title: areaInteresse || 'Lead Inbound WhatsApp',
+      company: leadData.company || leadData.empresa || pipelineInfo.name || 'Lead Inbound',
+      job_title: areaInteresse || `Lead Inbound (${canonicalSource})`,
       lifecycle_stage: qualificacao === 'alta' ? 'sql' : 'lead',
       score: score,
       source: displaySource,
@@ -401,7 +441,7 @@ async function handleLeadsWebhook(req, res) {
       lead_id: leadId,
       pipeline_id: pipelineInfo.pipelineId,
       stage_id: pipelineInfo.stageId,
-      title: `${nome} - ${areaInteresse || 'Atendimento WhatsApp'}`,
+      title: `${nome} - ${areaInteresse || `Atendimento (${canonicalSource})`}`,
       value: 0.00,
       status: 'open',
       created_at: new Date().toISOString(),
@@ -421,8 +461,8 @@ async function handleLeadsWebhook(req, res) {
     const notifPayload = {
       id: notifId,
       tenant_id: tenantId,
-      title: '🚨 Novo Lead via Chatbot WhatsApp',
-      message: `${nome} enviou solicitação sobre ${areaInteresse || 'caso jurídico'}. WhatsApp: ${rawPhone}`,
+      title: `Novo Lead via ${channelLabel}`,
+      message: `${nome} entrou por ${canonicalSource}${areaInteresse ? ` • ${areaInteresse}` : ''}. WhatsApp: ${rawPhone}`,
       time: 'Agora',
       is_read: false,
       created_at: new Date().toISOString()
@@ -443,19 +483,21 @@ async function handleLeadsWebhook(req, res) {
         lead_id: leadId,
         deal_id: dealId,
         tenant_id: tenantId,
-        tenant_name: pipelineInfo.name || 'RCA Advocacia',
+        tenant_name: pipelineInfo.name || 'Metrifique-se CRM',
         lead: {
           nome: nome,
           telefone: rawPhone,
           email: email,
           area_interesse: areaInteresse,
+          origem: canonicalSource,
           score: score,
           qualificacao: qualificacao
         },
         rastreamento: {
           utm_source: utmSource,
           utm_campaign: utmCampaign,
-          gclid: gclid
+          gclid: gclid,
+          fbclid: fbclid
         }
       }
     }, null, 2));

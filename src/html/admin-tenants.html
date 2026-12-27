@@ -923,7 +923,7 @@
         }).join('');
       }
 
-      handleCreateTenant() {
+      async handleCreateTenant() {
         const name = document.getElementById('tenant-name-input').value;
         const domain = document.getElementById('tenant-domain-input').value;
         const plan = document.getElementById('tenant-plan-select').value;
@@ -933,12 +933,20 @@
         const billingPhone = document.getElementById('tenant-billing-phone-input').value;
 
         const adminName = document.getElementById('tenant-admin-name').value;
-        const adminEmail = document.getElementById('tenant-admin-email').value;
+        const adminEmail = document.getElementById('tenant-admin-email').value.trim().toLowerCase();
         const adminPassword = document.getElementById('tenant-admin-password').value;
 
-        window.crmStore.createTenantWithAdmin({
-          name, domain, plan, monthlyPrice, primaryColor, adminName, adminEmail, adminPassword, nextBillingDate, billingPhone
-        });
+        const submitBtn = document.querySelector('#new-tenant-form button[type="submit"]');
+        if (submitBtn) submitBtn.disabled = true;
+
+        let result;
+        try {
+          result = await window.crmStore.createTenantWithAdmin({
+            name, domain, plan, monthlyPrice, primaryColor, adminName, adminEmail, adminPassword, nextBillingDate, billingPhone
+          });
+        } finally {
+          if (submitBtn) submitBtn.disabled = false;
+        }
 
         const modalEl = document.getElementById('addTenantModal');
         if (modalEl && window.bootstrap) {
@@ -949,7 +957,11 @@
         document.getElementById('new-tenant-form').reset();
         this.renderTenantsTable();
         if (window.mqUI) {
-          window.mqUI.toast(`Empresa "${name}" criada com mensalidade R$ ${parseFloat(monthlyPrice).toLocaleString('pt-BR')}/mês e admin ${adminEmail}.`, { type: 'success', duration: 6000 });
+          if (result && result.cloudSyncError) {
+            window.mqUI.toast(`Empresa "${name}" criada localmente, mas falhou ao sincronizar o login na nuvem: ${result.cloudSyncError.message || 'verifique o console'}.`, { type: 'error', duration: 8000 });
+          } else {
+            window.mqUI.toast(`Empresa "${name}" criada com mensalidade R$ ${parseFloat(monthlyPrice).toLocaleString('pt-BR')}/mês e admin ${adminEmail}.`, { type: 'success', duration: 6000 });
+          }
         }
       }
 

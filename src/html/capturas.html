@@ -176,29 +176,32 @@
                   </div>
                   <div>
                     <h5 class="fw-bold mb-0 text-dark">URL de Webhook Inbound</h5>
-                    <small class="text-muted">Integração com Facebook Ads, Elementor, Typeform ou Make</small>
+                    <small class="text-muted">Integração com Google Ads, Instagram / Meta Ads, Elementor, Typeform, Make ou n8n</small>
                   </div>
                 </div>
 
                 <div class="mb-3">
                   <label for="webhook-endpoint-input" class="form-label fw-semibold">Endpoint do Webhook (POST JSON)</label>
                   <div class="input-group mq-copy-wrap">
-                    <input type="url" id="webhook-endpoint-input" class="form-control bg-light" readonly spellcheck="false" value="https://metrifiquese.vercel.app/api/v1/leads/webhook?token=wh_tenant_demo_8823">
+                    <input type="url" id="webhook-endpoint-input" class="form-control bg-light" readonly spellcheck="false" value="https://metrifiquese.vercel.app/api/v1/leads/webhook?tenant_id=tenant-demo-001">
                     <button type="button" class="btn btn-outline-primary" command="--copy" commandfor="webhook-endpoint-input" data-copy-message="URL do Webhook copiada!">
                       <i class="ti ti-copy" aria-hidden="true"></i> Copiar
                     </button>
                     <span class="mq-copy-tip" role="status"></span>
                   </div>
+                  <small class="text-muted d-block mt-1">URL já vinculada automaticamente à empresa ativa (<code id="webhook-active-tenant-label">tenant-demo-001</code>).</small>
                 </div>
 
                 <div class="bg-dark text-light p-3 rounded font-monospace fs-2">
                   <pre class="mb-0 text-success">
 {
-  "name": "Maria Oliveira",
+  "nome": "Maria Oliveira",
+  "telefone": "11977778888",
   "email": "maria@empresa.com",
-  "phone": "(11) 97777-8888",
-  "company": "Digital Corp",
-  "source": "Facebook Ads"
+  "rastreamento": {
+    "utm_source": "instagram",
+    "utm_campaign": "campanha_leads"
+  }
 }</pre>
                 </div>
               </div>
@@ -463,7 +466,20 @@
   <script defer src="../assets/js/forms-manager.js"></script>
 
   <script>
+    function updateWebhookEndpointForActiveTenant() {
+      const input = document.getElementById('webhook-endpoint-input');
+      const label = document.getElementById('webhook-active-tenant-label');
+      if (!input || !window.crmStore) return;
+      const tenantId = window.crmStore.getActiveTenantId() || 'tenant-demo-001';
+      const baseOrigin = window.location.origin && window.location.origin.startsWith('http')
+        ? window.location.origin
+        : 'https://metrifiquese.vercel.app';
+      input.value = `${baseOrigin}/api/v1/leads/webhook?tenant_id=${encodeURIComponent(tenantId)}`;
+      if (label) label.textContent = tenantId;
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
+      updateWebhookEndpointForActiveTenant();
       const user = window.crmStore ? window.crmStore.getUser() : null;
       if (user) {
         document.querySelectorAll('.header-user-name').forEach(el => el.innerText = user.full_name || 'Usuário');
@@ -471,6 +487,7 @@
         document.querySelectorAll('.header-user-avatar').forEach(img => { img.src = safeAvatar; });
       }
     });
+    window.addEventListener('tenants-synced', updateWebhookEndpointForActiveTenant);
   </script>
 </body>
 

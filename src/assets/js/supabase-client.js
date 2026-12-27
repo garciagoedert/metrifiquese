@@ -393,7 +393,7 @@ class LocalCRMStore {
           id: u.id,
           tenant_id: u.tenant_id,
           full_name: u.full_name,
-          email: u.email,
+          email: String(u.email || '').trim().toLowerCase(),
           role: u.role || this.getRoleLabel(crmRole),
           crm_role: crmRole,
           password: u.password || 'senha123',
@@ -402,7 +402,20 @@ class LocalCRMStore {
       });
 
       const { error } = await supabaseClient.from('profiles').upsert(usersToSync);
-      if (error) console.warn('[Supabase Sync Users]', error);
+      if (error) {
+        // Se um único usuário órfão (tenant_id inexistente) causar erro de FK (23503),
+        // tenta sincronizar individualmente para não bloquear os demais usuários válidos.
+        if (error.code === '23503' && usersToSync.length > 1) {
+          for (const userPayload of usersToSync) {
+            const { error: singleErr } = await supabaseClient.from('profiles').upsert([userPayload]);
+            if (singleErr) {
+              console.warn('[Supabase Sync Users] Usuário ignorado por falha individual:', userPayload.email, singleErr.message || singleErr);
+            }
+          }
+        } else {
+          console.warn('[Supabase Sync Users]', error);
+        }
+      }
     } catch (err) {
       console.warn('[Supabase Sync Users Warning]', err);
     }
@@ -757,10 +770,11 @@ class LocalCRMStore {
     const tenantId = 'tenant-' + Date.now();
     const slug = name.toLowerCase().replace(/[^a-z0-9]/g, '-');
     const defaultNextMonth = new Date(Date.now() + 30 * 86400000).toISOString().split('T')[0];
+    const cleanAdminEmail = String(adminEmail || '').trim().toLowerCase();
 
     const newTenant = {
       id: tenantId,
-      name: name,
+      name: String(name || '').trim(),
       slug: slug,
       logo_url: logoUrl || '/src/assets/images/logos/logoblack.png',
       primary_color: primaryColor || '#143E2B',
@@ -777,8 +791,8 @@ class LocalCRMStore {
     const newAdminUser = {
       id: 'user-' + Date.now(),
       tenant_id: tenantId,
-      full_name: adminName,
-      email: adminEmail,
+      full_name: String(adminName || '').trim(),
+      email: cleanAdminEmail,
       password: adminPassword || '12345678',
       phone: '(11) 99000-0000',
       role: 'Administrador da Empresa',
@@ -805,10 +819,16 @@ class LocalCRMStore {
     this.saveData(data);
 
     // Sync directly with Supabase Cloud if configured
+    let cloudSyncError = null;
     if (supabaseClient) {
       try {
-        await supabaseClient.from('tenants').insert([newTenant]);
-        await supabaseClient.from('profiles').upsert([{
+        const { error: tenantError } = await supabaseClient.from('tenants').upsert([newTenant]);
+        if (tenantError) {
+          cloudSyncError = tenantError;
+          console.warn('[Supabase Sync Warning] Falha ao sincronizar tenant:', tenantError);
+        }
+
+        const profilePayload = {
           id: newAdminUser.id,
           tenant_id: newAdminUser.tenant_id,
           full_name: newAdminUser.full_name,
@@ -817,13 +837,19 @@ class LocalCRMStore {
           crm_role: 'admin',
           password: newAdminUser.password,
           avatar_url: newAdminUser.avatar_url
-        }]);
+        };
+        const { error: profileError } = await supabaseClient.from('profiles').upsert([profilePayload]);
+        if (profileError) {
+          cloudSyncError = cloudSyncError || profileError;
+          console.warn('[Supabase Sync Warning] Falha ao sincronizar admin user:', profileError);
+        }
       } catch (err) {
+        cloudSyncError = err;
         console.warn('[Supabase Sync Warning] Falha ao sincronizar tenant ou admin user:', err);
       }
     }
 
-    return { tenant: newTenant, adminUser: newAdminUser };
+    return { tenant: newTenant, adminUser: newAdminUser, cloudSyncError };
   }
 
   async updateTenantDetails(tenantId, newSettings) {
