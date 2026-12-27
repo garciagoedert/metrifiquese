@@ -1,132 +1,62 @@
 <!doctype html>
-<html lang="pt-BR" data-fixed-theme="dark">
+<html lang="pt-BR" data-fixed-theme="light">
 
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="color-scheme" content="dark">
+  <meta name="color-scheme" content="light">
   <title>Metrifique-se | O CRM de Vendas e Qualificação de Leads Mais Potente do Mercado</title>
   <link rel="shortcut icon" type="image/png" href="./src/assets/images/logos/icon.png" />
   <link rel="stylesheet" href="./src/assets/css/styles.min.css" />
   <link rel="stylesheet" href="./src/assets/css/metrifiquese-theme.css" />
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@latest/tabler-icons.min.css">
-  
-  <!-- Google Fonts: Alfa Slab One & Plus Jakarta Sans -->
+
+  <!-- Google Fonts: Plus Jakarta Sans -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Alfa+Slab+One&family=Plus+Jakarta+Sans:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
   <style>
     :root {
-      --brand-green: #22C55E;
-      --brand-green-hover: #16A34A;
-      --brand-dark-green: #143E2B;
-      --brand-magenta: #800A40;
-      --brand-dark-bg: #121214;
-      --brand-card-bg: #18181B;
-      --brand-border: #27272A;
+      --mq-ink: #0D0D0D;
+      --mq-ink-soft: #5F6368;
+      --mq-surface-page: #FFFFFF;
+      --mq-surface-soft: #F7F7F8;
+      --mq-surface-bubble: #EFEFEF;
+      --mq-line: #E5E5E5;
+      --mq-green: #16A34A;
+      --mq-green-deep: #143E2B;
+      --mq-green-soft: #F0FDF4;
+      --mq-green-border: #BBF7D0;
     }
 
     body {
-      background-color: var(--brand-dark-bg) !important;
-      color: #F4F4F5 !important;
-      font-family: 'Plus Jakarta Sans', sans-serif !important;
-    }
-
-    .font-alfa {
-      font-family: 'Alfa Slab One', serif, cursive !important;
-      letter-spacing: 0.02em;
+      background-color: var(--mq-surface-page) !important;
+      color: var(--mq-ink) !important;
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif !important;
+      -webkit-font-smoothing: antialiased;
     }
 
     .text-emerald {
-      color: var(--brand-green) !important;
+      color: var(--mq-green) !important;
     }
 
     .bg-emerald {
-      background-color: var(--brand-green) !important;
-      color: #FFFFFF !important;
+      background-color: var(--mq-green-soft) !important;
+      color: var(--mq-green-deep) !important;
+      border: 1px solid var(--mq-green-border) !important;
     }
 
-    .bg-emerald:hover {
-      background-color: var(--brand-green-hover) !important;
-      color: #FFFFFF !important;
+    .bg-subtle-pill {
+      background-color: var(--mq-surface-soft) !important;
+      color: var(--mq-ink) !important;
+      border: 1px solid var(--mq-line) !important;
     }
 
-    .bg-magenta-pill {
-      background-color: var(--brand-magenta) !important;
-      color: #FFFFFF !important;
-    }
-
-    .hero-section-dark {
-      background: radial-gradient(circle at 50% 0%, #1F2923 0%, #121214 75%);
-      padding: 120px 0 90px;
-      position: relative;
-    }
-
-    .feature-card-dark {
-      background: var(--brand-card-bg);
-      border: 1px solid var(--brand-border);
-      border-radius: 20px;
-      padding: 32px;
-      transition: all 0.3s ease;
-    }
-
-    .feature-card-dark:hover {
-      border-color: var(--brand-green);
-      transform: translateY(-4px);
-      box-shadow: 0 12px 30px -10px rgba(34, 197, 94, 0.25);
-    }
-
-    .preview-mockup-dark {
-      background: #18181B;
-      border-radius: 20px;
-      box-shadow: 0 25px 60px -15px rgba(0, 0, 0, 0.7);
-      border: 1px solid var(--brand-border);
-      overflow: hidden;
-    }
-
-    .btn-emerald-lg {
-      background-color: var(--brand-green) !important;
-      color: #000000 !important;
-      font-weight: 800 !important;
-      border-radius: 50px !important;
-      padding: 14px 32px !important;
-      transition: all 0.3s ease !important;
-      border: none !important;
-    }
-
-    .btn-emerald-lg:hover {
-      transform: translateY(-2px);
-      box-shadow: 0 10px 25px rgba(34, 197, 94, 0.4) !important;
-      background-color: #26E06A !important;
-    }
-
-    .btn-outline-brand {
-      border: 2px solid var(--brand-border) !important;
-      color: #F4F4F5 !important;
-      border-radius: 50px !important;
-      padding: 14px 28px !important;
-      font-weight: 700 !important;
-    }
-
-    .btn-outline-brand:hover {
-      border-color: var(--brand-green) !important;
-      color: var(--brand-green) !important;
-      background-color: rgba(34, 197, 94, 0.08) !important;
-    }
-
-    .badge-brand-highlight {
-      background: rgba(34, 197, 94, 0.12);
-      border: 1px solid rgba(34, 197, 94, 0.3);
-      color: var(--brand-green);
-      font-weight: 700;
-      padding: 8px 18px;
-      border-radius: 50px;
-      display: inline-block;
-    }
-
-    /* RESPONSIVE MOBILE ADJUSTMENTS */
-    .navbar {
+    .mq-navbar {
+      background-color: rgba(255, 255, 255, 0.92);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--mq-line);
       padding-top: 12px !important;
       padding-bottom: 12px !important;
       min-height: 64px;
@@ -140,35 +70,190 @@
     }
 
     .navbar-brand img, .hs-brand-logo {
-      max-height: 32px !important;
+      max-height: 30px !important;
       width: auto !important;
       object-fit: contain;
     }
 
+    .mq-nav-link {
+      color: var(--mq-ink-soft) !important;
+      font-weight: 500;
+      font-size: 0.9375rem;
+      transition: color 0.15s ease;
+    }
+
+    .mq-nav-link:hover {
+      color: var(--mq-ink) !important;
+    }
+
+    .hero-section-minimal {
+      background: #FFFFFF;
+      padding: 132px 0 84px;
+    }
+
+    .hero-title {
+      color: var(--mq-ink);
+      font-weight: 700;
+      letter-spacing: -0.035em;
+      line-height: 1.08;
+    }
+
+    .hero-subtitle {
+      color: var(--mq-ink-soft);
+      line-height: 1.65;
+      font-weight: 400;
+    }
+
+    .feature-card-minimal {
+      background: #FFFFFF;
+      border: 1px solid var(--mq-line);
+      border-radius: 20px;
+      padding: 28px;
+      transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+    }
+
+    .feature-card-minimal:hover {
+      border-color: #CFCFCF;
+      transform: translateY(-2px);
+      box-shadow: 0 8px 24px rgba(13, 13, 13, 0.06);
+    }
+
+    .icon-circle-minimal {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: var(--mq-surface-soft);
+      border: 1px solid var(--mq-line);
+      color: var(--mq-ink);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .icon-circle-green {
+      width: 44px;
+      height: 44px;
+      border-radius: 12px;
+      background: var(--mq-green-soft);
+      border: 1px solid var(--mq-green-border);
+      color: var(--mq-green);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    /* ChatGPT-inspired preview mockup */
+    .preview-mockup-minimal {
+      background: #FFFFFF;
+      border-radius: 24px;
+      border: 1px solid var(--mq-line);
+      box-shadow: 0 18px 48px rgba(13, 13, 13, 0.06);
+      padding: 20px;
+    }
+
+    .preview-bubble {
+      background: var(--mq-surface-bubble);
+      border-radius: 18px;
+      padding: 14px 18px;
+      color: var(--mq-ink);
+      font-size: 0.9rem;
+    }
+
+    .preview-inner-card {
+      background: #FFFFFF;
+      border: 1px solid var(--mq-line);
+      border-radius: 16px;
+      padding: 16px;
+    }
+
+    .btn-black-pill {
+      background-color: var(--mq-ink) !important;
+      color: #FFFFFF !important;
+      font-weight: 600 !important;
+      border-radius: 999px !important;
+      padding: 12px 26px !important;
+      border: 1px solid var(--mq-ink) !important;
+      transition: background-color 0.15s ease, transform 0.15s ease !important;
+    }
+
+    .btn-black-pill:hover {
+      background-color: #262626 !important;
+      border-color: #262626 !important;
+      color: #FFFFFF !important;
+      transform: translateY(-1px);
+    }
+
+    .btn-outline-minimal {
+      background-color: #FFFFFF !important;
+      border: 1px solid var(--mq-line) !important;
+      color: var(--mq-ink) !important;
+      border-radius: 999px !important;
+      padding: 12px 24px !important;
+      font-weight: 600 !important;
+      transition: background-color 0.15s ease, border-color 0.15s ease !important;
+    }
+
+    .btn-outline-minimal:hover {
+      background-color: var(--mq-surface-soft) !important;
+      border-color: #CFCFCF !important;
+      color: var(--mq-ink) !important;
+    }
+
+    .btn-green-pill {
+      background-color: var(--mq-green-deep) !important;
+      color: #FFFFFF !important;
+      font-weight: 600 !important;
+      border-radius: 999px !important;
+      padding: 12px 28px !important;
+      border: 1px solid var(--mq-green-deep) !important;
+      transition: background-color 0.15s ease, transform 0.15s ease !important;
+    }
+
+    .btn-green-pill:hover {
+      background-color: var(--mq-green) !important;
+      border-color: var(--mq-green) !important;
+      color: #FFFFFF !important;
+      transform: translateY(-1px);
+    }
+
+    .badge-brand-minimal {
+      background: var(--mq-surface-soft);
+      border: 1px solid var(--mq-line);
+      color: var(--mq-ink);
+      font-weight: 600;
+      font-size: 0.8125rem;
+      padding: 6px 14px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .plan-card-featured {
+      border: 1.5px solid var(--mq-ink) !important;
+      box-shadow: 0 12px 32px rgba(13, 13, 13, 0.08);
+    }
+
     @media (max-width: 991.98px) {
-      .navbar {
+      .mq-navbar {
         padding-top: 10px !important;
         padding-bottom: 10px !important;
         min-height: 58px !important;
       }
-
       .navbar-brand img, .hs-brand-logo {
-        max-height: 26px !important;
+        max-height: 24px !important;
       }
-
-      .hero-section-dark {
-        padding-top: 135px !important;
-        padding-bottom: 50px !important;
+      .hero-section-minimal {
+        padding-top: 108px !important;
+        padding-bottom: 56px !important;
       }
-
-      .hero-section-dark h1.display-3 {
-        font-size: 2.1rem !important;
-        line-height: 1.25 !important;
+      .hero-title {
+        font-size: 2.15rem !important;
       }
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .feature-card-dark:hover, .btn-emerald-lg:hover {
+      .feature-card-minimal:hover, .btn-black-pill:hover, .btn-green-pill:hover {
         transform: none;
       }
     }
@@ -180,30 +265,30 @@
   <a class="skip-link" href="#main-content">Pular para o conteúdo principal</a>
 
   <!-- NAVIGATION NAVBAR -->
-  <nav class="navbar navbar-expand-lg fixed-top py-3" aria-label="Navegação principal" style="background-color: rgba(18, 18, 20, 0.95); backdrop-filter: blur(12px); border-bottom: 1px solid var(--brand-border);">
+  <nav class="navbar navbar-expand-lg fixed-top mq-navbar" aria-label="Navegação principal">
     <div class="container">
       <a class="navbar-brand d-flex align-items-center gap-2 text-decoration-none" href="./index.html">
-        <img src="./src/assets/images/logos/logowhite.png" height="36" alt="Metrifique-se Logo" class="hs-brand-logo">
+        <img src="./src/assets/images/logos/logoblack.png" height="30" alt="Metrifique-se Logo" class="hs-brand-logo">
       </a>
-      
-      <button class="navbar-toggler text-white border-0" type="button" data-bs-toggle="collapse" data-bs-target="#navHome" aria-controls="navHome" aria-expanded="false" aria-label="Abrir menu de navegação">
+
+      <button class="navbar-toggler border-0 text-dark" type="button" data-bs-toggle="collapse" data-bs-target="#navHome" aria-controls="navHome" aria-expanded="false" aria-label="Abrir menu de navegação">
         <i class="ti ti-menu-2 fs-7" aria-hidden="true"></i>
       </button>
 
       <div class="collapse navbar-collapse" id="navHome">
-        <ul class="navbar-nav mx-auto mb-2 mb-lg-0 fw-semibold">
-          <li class="nav-item"><a class="nav-link text-zinc-300 px-3" href="#recursos" style="color: #D4D4D8;">Recursos</a></li>
-          <li class="nav-item"><a class="nav-link text-zinc-300 px-3" href="#demonstracao" style="color: #D4D4D8;">Demonstração</a></li>
-          <li class="nav-item"><a class="nav-link text-zinc-300 px-3" href="#planos" style="color: #D4D4D8;">Planos &amp; Preços</a></li>
-          <li class="nav-item"><a class="nav-link text-emerald px-3" href="https://wa.me/5548910570005" target="_blank" rel="noopener noreferrer"><i class="ti ti-brand-whatsapp me-1" aria-hidden="true"></i>Contato Comercial</a></li>
+        <ul class="navbar-nav mx-auto mb-2 mb-lg-0">
+          <li class="nav-item"><a class="nav-link mq-nav-link px-3" href="#recursos">Recursos</a></li>
+          <li class="nav-item"><a class="nav-link mq-nav-link px-3" href="#demonstracao">Demonstração</a></li>
+          <li class="nav-item"><a class="nav-link mq-nav-link px-3" href="#planos">Planos &amp; Preços</a></li>
+          <li class="nav-item"><a class="nav-link mq-nav-link px-3" href="https://wa.me/5548910570005" target="_blank" rel="noopener noreferrer"><i class="ti ti-brand-whatsapp text-emerald me-1" aria-hidden="true"></i>Contato Comercial</a></li>
         </ul>
 
         <div class="d-flex align-items-center gap-2">
-          <a href="./src/html/login.html" class="btn btn-outline-brand px-4 py-2" style="padding: 8px 20px !important;">
-            <i class="ti ti-lock me-1" aria-hidden="true"></i> Fazer Login
+          <a href="./src/html/login.html" class="btn btn-outline-minimal" style="padding: 8px 18px !important; font-size: 0.875rem;">
+            Fazer Login
           </a>
-          <a href="./src/html/dashboard.html" class="btn btn-emerald-lg px-4 py-2" style="padding: 8px 22px !important; color: #000 !important;">
-            <i class="ti ti-layout-dashboard me-1" aria-hidden="true"></i> Acessar CRM
+          <a href="./src/html/dashboard.html" class="btn btn-black-pill" style="padding: 8px 20px !important; font-size: 0.875rem;">
+            Acessar CRM
           </a>
         </div>
       </div>
@@ -211,319 +296,294 @@
   </nav>
 
   <main id="main-content" tabindex="-1">
-  <!-- HERO SECTION -->
-  <section class="hero-section-dark">
-    <div class="container pt-5">
-      <div class="row align-items-center g-5 pt-3">
-        <div class="col-lg-6">
-          <div class="badge-brand-highlight mb-3">
-            <i class="ti ti-sparkles me-1 text-emerald"></i> Plataforma CRM #1 para Vendas & Gestão de Leads
-          </div>
-
-          <h1 class="display-3 fw-black mb-3 text-white lh-sm">
-            Acelere suas Vendas com o CRM <span class="font-alfa text-emerald d-inline-block">Metrifique<span class="text-white" style="font-family:'Plus Jakarta Sans'; font-weight:900;">se</span></span>
-          </h1>
-
-          <p class="fs-4 text-zinc-400 mb-4" style="color: #A1A1AA; line-height: 1.6;">
-            Gerencie contatos, funil Kanban comercial, automações de qualificação e métricas com a plataforma mais potente do mercado. Controle comercial absoluto para a sua equipe.
-          </p>
-
-          <div class="d-flex align-items-center gap-3 flex-wrap mb-4">
-            <a href="./src/html/login.html" class="btn btn-emerald-lg d-inline-flex align-items-center gap-2">
-              <i class="ti ti-rocket fs-5"></i>
-              <span>Entrar no Metrifique-se CRM</span>
-            </a>
-            <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Metrifique-se+CRM+e+gostaria+de+saber+mais." target="_blank" rel="noopener noreferrer" class="btn btn-outline-brand d-inline-flex align-items-center gap-2" style="border-color: #25D366 !important; color: #25D366 !important;">
-              <i class="ti ti-brand-whatsapp fs-5"></i>
-              <span>Falar com Consultor</span>
-            </a>
-          </div>
-
-          <div class="d-flex align-items-center gap-3 text-zinc-400 fs-2 pt-2 flex-wrap" style="color: #A1A1AA;">
-            <span><i class="ti ti-circle-check-filled text-emerald me-1"></i> WhatsApp Nativo Sem Módulo Extra</span>
-            <span><i class="ti ti-circle-check-filled text-emerald me-1"></i> Sem Trava de Recursos por Plano</span>
-            <span><i class="ti ti-circle-check-filled text-emerald me-1"></i> Funis por Segmento</span>
-            <span><i class="ti ti-circle-check-filled text-emerald me-1"></i> Insights Automáticos</span>
-          </div>
-        </div>
-
-        <!-- MOCKUP DO CRM NA HERO -->
-        <div class="col-lg-6" id="demonstracao">
-          <div class="preview-mockup-dark p-3">
-            <div class="d-flex align-items-center justify-content-between p-3 rounded-3 mb-3" style="background: #27272A; border: 1px solid #3F3F46;">
-              <div class="d-flex align-items-center gap-2">
-                <img src="./src/assets/images/logos/logowhite.png" height="28" alt="Logo">
-              </div>
-              <span class="badge bg-emerald text-dark fw-bold px-2 py-1 fs-1">Demonstração ao Vivo</span>
+    <!-- HERO SECTION -->
+    <section class="hero-section-minimal">
+      <div class="container">
+        <div class="row align-items-center g-5">
+          <div class="col-lg-6">
+            <div class="badge-brand-minimal mb-4">
+              <i class="ti ti-sparkles text-emerald" aria-hidden="true"></i>
+              <span>Plataforma CRM #1 para Vendas &amp; Gestão de Leads</span>
             </div>
 
-            <div class="row g-2 mb-3">
-              <div class="col-6">
-                <div class="p-3 rounded-3 border" style="background: #202024; border-color: #27272A !important;">
-                  <small class="text-zinc-400 d-block mb-1" style="color:#A1A1AA;">Leads Capturados</small>
-                  <strong class="fs-5 text-white">1.480</strong>
-                  <span class="badge bg-emerald text-dark ms-2 fw-bold">+24%</span>
+            <h1 class="display-4 hero-title mb-3">
+              Acelere suas Vendas com o CRM <span style="color: #0D0D0D;">Metrifique</span><span class="text-emerald">se</span>
+            </h1>
+
+            <p class="fs-4 hero-subtitle mb-4">
+              Gerencie contatos, funil Kanban comercial, automações de qualificação e métricas com a plataforma mais potente do mercado. Controle comercial absoluto para a sua equipe.
+            </p>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap mb-4">
+              <a href="./src/html/login.html" class="btn btn-black-pill d-inline-flex align-items-center gap-2">
+                <span>Entrar no Metrifique-se CRM</span>
+                <i class="ti ti-arrow-right fs-5" aria-hidden="true"></i>
+              </a>
+              <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Metrifique-se+CRM+e+gostaria+de+saber+mais." target="_blank" rel="noopener noreferrer" class="btn btn-outline-minimal d-inline-flex align-items-center gap-2">
+                <i class="ti ti-brand-whatsapp text-emerald fs-5" aria-hidden="true"></i>
+                <span>Falar com Consultor</span>
+              </a>
+            </div>
+
+            <div class="d-flex align-items-center gap-3 fs-2 pt-2 flex-wrap" style="color: var(--mq-ink-soft);">
+              <span><i class="ti ti-circle-check-filled text-emerald me-1" aria-hidden="true"></i> WhatsApp Nativo Sem Módulo Extra</span>
+              <span><i class="ti ti-circle-check-filled text-emerald me-1" aria-hidden="true"></i> Sem Trava de Recursos por Plano</span>
+              <span><i class="ti ti-circle-check-filled text-emerald me-1" aria-hidden="true"></i> Funis por Segmento</span>
+              <span><i class="ti ti-circle-check-filled text-emerald me-1" aria-hidden="true"></i> Insights Automáticos</span>
+            </div>
+          </div>
+
+          <!-- MOCKUP MINIMALISTA ESTILO CHATGPT -->
+          <div class="col-lg-6" id="demonstracao">
+            <div class="preview-mockup-minimal">
+              <div class="d-flex align-items-center justify-content-between pb-3 mb-3 border-bottom" style="border-color: var(--mq-line) !important;">
+                <img src="./src/assets/images/logos/logoblack.png" height="24" alt="Logo">
+                <span class="badge bg-emerald fw-semibold px-3 py-1 rounded-pill fs-1">Demonstração ao Vivo</span>
+              </div>
+
+              <div class="row g-2 mb-3">
+                <div class="col-6">
+                  <div class="preview-inner-card">
+                    <small class="d-block mb-1" style="color: var(--mq-ink-soft);">Leads Capturados</small>
+                    <div class="d-flex align-items-baseline gap-2">
+                      <strong class="fs-5" style="color: var(--mq-ink);">1.480</strong>
+                      <span class="badge bg-emerald fw-semibold rounded-pill">+24%</span>
+                    </div>
+                  </div>
+                </div>
+                <div class="col-6">
+                  <div class="preview-inner-card">
+                    <small class="d-block mb-1" style="color: var(--mq-ink-soft);">Receita em Pipeline</small>
+                    <strong class="fs-5 text-emerald">R$ 148.900,00</strong>
+                  </div>
                 </div>
               </div>
-              <div class="col-6">
-                <div class="p-3 rounded-3 border" style="background: #202024; border-color: #27272A !important;">
-                  <small class="text-zinc-400 d-block mb-1" style="color:#A1A1AA;">Receita em Pipeline</small>
-                  <strong class="fs-5 text-emerald">R$ 148.900,00</strong>
+
+              <div class="preview-bubble ms-auto mb-3" style="max-width: 88%;">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                  <span class="fw-semibold fs-2"><i class="ti ti-columns me-1 text-emerald" aria-hidden="true"></i> Funil Comercial Kanban</span>
+                  <span class="badge bg-white text-dark border rounded-pill fs-1 fw-semibold">Funil Ativo</span>
+                </div>
+                <div class="preview-inner-card mt-2 mb-0" style="border-color: var(--mq-green-border);">
+                  <div class="d-flex justify-content-between align-items-center mb-1">
+                    <span class="fw-bold fs-3" style="color: var(--mq-ink);">Carlos Eduardo</span>
+                    <span class="fw-bold text-emerald fs-3">R$ 12.500</span>
+                  </div>
+                  <small class="d-block" style="color: var(--mq-ink-soft);">Proposta Comercial — Licença Metrifique-se CRM</small>
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      </div>
+    </section>
 
-            <div class="p-3 rounded-3 border" style="background: #202024; border-color: #27272A !important;">
-              <div class="d-flex align-items-center justify-content-between mb-2">
-                <span class="fw-bold text-white fs-2"><i class="ti ti-columns me-1 text-emerald"></i> Funil Comercial Kanban</span>
-                <span class="badge bg-emerald text-dark fw-bold">Funil Ativo</span>
-              </div>
-              <div class="p-3 rounded-3 border mb-0 shadow-sm" style="background: #18181B; border-color: #22C55E !important;">
-                <div class="d-flex justify-content-between mb-1">
-                  <span class="fw-bold text-white fs-3">Carlos Eduardo</span>
-                  <span class="fw-bold text-emerald fs-3">R$ 12.500</span>
-                </div>
-                <small class="text-zinc-400 d-block" style="color:#A1A1AA;">Proposta Comercial — Licença Metrifique-se CRM</small>
-              </div>
+    <!-- SEÇÃO DE RECURSOS PRINCIPAIS -->
+    <section class="py-5 border-top border-bottom" id="recursos" style="background-color: var(--mq-surface-soft); border-color: var(--mq-line) !important;">
+      <div class="container py-4">
+        <div class="text-center mb-5">
+          <span class="badge bg-subtle-pill px-3 py-2 fs-1 mb-3 rounded-pill"><i class="ti ti-star text-emerald me-1" aria-hidden="true"></i> RECURSOS E FUNCIONALIDADES</span>
+          <h2 class="display-6 fw-bold mb-2" style="color: var(--mq-ink); letter-spacing: -0.025em;">Tudo que Sua Operação Comercial Precisa</h2>
+          <p class="fs-4 mx-auto" style="color: var(--mq-ink-soft); max-width: 640px;">Tecnologia de ponta desenvolvida para organizar seu processo comercial e acelerar o fechamento de vendas.</p>
+        </div>
+
+        <div class="row g-4">
+          <div class="col-md-6 col-lg-4">
+            <div class="feature-card-minimal h-100">
+              <div class="icon-circle-green mb-3"><i class="ti ti-columns fs-5" aria-hidden="true"></i></div>
+              <h4 class="h5 fw-bold mb-2" style="color: var(--mq-ink);">Funil Kanban Comercial</h4>
+              <p class="fs-2 mb-3" style="color: var(--mq-ink-soft); line-height: 1.6;">Visualização clara de cada etapa do seu processo de vendas. Arraste oportunidades via Drag and Drop nativo e controle a receita estimada em tempo real.</p>
+              <ul class="list-unstyled fs-2 mb-0" style="color: var(--mq-ink);">
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Estágios totalmente customizáveis</li>
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Totalização automática em R$</li>
+                <li><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Histórico de interações por negociação</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-4">
+            <div class="feature-card-minimal h-100">
+              <div class="icon-circle-minimal mb-3"><i class="ti ti-award fs-5" aria-hidden="true"></i></div>
+              <h4 class="h5 fw-bold mb-2" style="color: var(--mq-ink);">Lead Scoring &amp; Qualificação</h4>
+              <p class="fs-2 mb-3" style="color: var(--mq-ink-soft); line-height: 1.6;">Pontuação inteligente baseada no perfil e engajamento dos contatos. Identifique os leads mais quentes para a equipe comercial priorizar o contato.</p>
+              <ul class="list-unstyled fs-2 mb-0" style="color: var(--mq-ink);">
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Pontuação dinâmica de 0 a 100</li>
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Regras automáticas de MQL / SQL</li>
+                <li><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Tags de qualificação automática</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-4">
+            <div class="feature-card-minimal h-100">
+              <div class="icon-circle-green mb-3"><i class="ti ti-webhook fs-5" aria-hidden="true"></i></div>
+              <h4 class="h5 fw-bold mb-2" style="color: var(--mq-ink);">Formulários &amp; Captura Webhook</h4>
+              <p class="fs-2 mb-3" style="color: var(--mq-ink-soft); line-height: 1.6;">Integração nativa para entrada automática de novos contatos via Facebook Ads, Elementor, Google Ads, n8n, Make ou formulários embarcados.</p>
+              <ul class="list-unstyled fs-2 mb-0" style="color: var(--mq-ink);">
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Endpoint Webhook JSON dedicado</li>
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Gerador de Código de Formulário HTML</li>
+                <li><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Atribuição automática de origem/UTM</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-4">
+            <div class="feature-card-minimal h-100">
+              <div class="icon-circle-minimal mb-3"><i class="ti ti-chart-bar fs-5" aria-hidden="true"></i></div>
+              <h4 class="h5 fw-bold mb-2" style="color: var(--mq-ink);">Relatórios &amp; Analytics Avançado</h4>
+              <p class="fs-2 mb-3" style="color: var(--mq-ink-soft); line-height: 1.6;">Acompanhe taxas de conversão por etapa, distribuição de receita, negócios ganhos vs perdidos e desempenho individual dos vendedores.</p>
+              <ul class="list-unstyled fs-2 mb-0" style="color: var(--mq-ink);">
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Gráficos interativos com ApexCharts</li>
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Filtros por período e por empresa</li>
+                <li><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Análise de motivos de perda</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-4">
+            <div class="feature-card-minimal h-100">
+              <div class="icon-circle-green mb-3"><i class="ti ti-users-group fs-5" aria-hidden="true"></i></div>
+              <h4 class="h5 fw-bold mb-2" style="color: var(--mq-ink);">Gestão de Equipes &amp; Permissões</h4>
+              <p class="fs-2 mb-3" style="color: var(--mq-ink-soft); line-height: 1.6;">Adicione administradores e vendedores com controle estrito de permissões (Administrador Geral vs Vendedor Operacional).</p>
+              <ul class="list-unstyled fs-2 mb-0" style="color: var(--mq-ink);">
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Permissões granulares de acesso</li>
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Atribuição direta de contatos</li>
+                <li><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Notificações de atividades em tempo real</li>
+              </ul>
+            </div>
+          </div>
+
+          <div class="col-md-6 col-lg-4">
+            <div class="feature-card-minimal h-100">
+              <div class="icon-circle-minimal mb-3"><i class="ti ti-cloud-lock fs-5" aria-hidden="true"></i></div>
+              <h4 class="h5 fw-bold mb-2" style="color: var(--mq-ink);">Supabase Cloud Multi-tenant</h4>
+              <p class="fs-2 mb-3" style="color: var(--mq-ink-soft); line-height: 1.6;">Arquitetura em nuvem desacoplada com PostgreSQL e segurança Row Level Security (RLS) para isolamento absoluto de dados.</p>
+              <ul class="list-unstyled fs-2 mb-0" style="color: var(--mq-ink);">
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Sincronização em tempo real via WebSockets</li>
+                <li class="mb-1"><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Backup contínuo e isolamento RLS</li>
+                <li><i class="ti ti-check text-emerald me-1" aria-hidden="true"></i> Suporte a domínios personalizados</li>
+              </ul>
             </div>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
 
-
-  <!-- SEÇÃO DE RECURSOS PRINCIPAIS (Destaque da Plataforma) -->
-  <section class="py-5 border-top border-bottom" id="recursos" style="background-color: #18181B; border-color: #27272A !important;">
-    <div class="container py-4">
-      <div class="text-center mb-5">
-        <span class="badge bg-magenta-pill px-3 py-2 fs-2 mb-3"><i class="ti ti-star me-1"></i> RECURSOS E FUNCIONALIDADES</span>
-        <h2 class="display-6 fw-black text-white mb-2">Tudo que Sua Operação Comercial Precisa</h2>
-        <p class="text-zinc-400 fs-4 max-w-2xl mx-auto" style="color:#A1A1AA;">Tecnologia de ponta desenvolvida para organizar seu processo comercial e acelerar o fechamento de vendas.</p>
-      </div>
-
-      <div class="row g-4">
-        <!-- RECURSO 1: KANBAN -->
-        <div class="col-md-6 col-lg-4">
-          <div class="feature-card-dark h-100">
-            <div class="p-3 bg-emerald text-dark rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 54px; height: 54px;">
-              <i class="ti ti-columns fs-6"></i>
-            </div>
-            <h4 class="fw-bold text-white mb-2">Funil Kanban Comercial</h4>
-            <p class="text-zinc-400 fs-2 mb-3" style="color:#A1A1AA; line-height: 1.6;">Visualização clara de cada etapa do seu processo de vendas. Arraste oportunidades via Drag and Drop nativo e controle a receita estimada em tempo real.</p>
-            <ul class="list-unstyled text-zinc-300 fs-2 mb-0" style="color:#D4D4D8;">
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Estágios totalmente customizáveis</li>
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Totalização automática em R$</li>
-              <li><i class="ti ti-check text-emerald me-1"></i> Histórico de interações por negociação</li>
-            </ul>
-          </div>
-        </div>
-
-        <!-- RECURSO 2: LEAD SCORING -->
-        <div class="col-md-6 col-lg-4">
-          <div class="feature-card-dark h-100">
-            <div class="p-3 bg-magenta-pill text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 54px; height: 54px;">
-              <i class="ti ti-award fs-6"></i>
-            </div>
-            <h4 class="fw-bold text-white mb-2">Lead Scoring & Qualificação</h4>
-            <p class="text-zinc-400 fs-2 mb-3" style="color:#A1A1AA; line-height: 1.6;">Pontuação inteligente baseada no perfil e engajamento dos contatos. Identifique os leads mais quentes para a equipe comercial priorizar o contato.</p>
-            <ul class="list-unstyled text-zinc-300 fs-2 mb-0" style="color:#D4D4D8;">
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Pontuação dinâmica de 0 a 100</li>
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Regras automáticas de MQL / SQL</li>
-              <li><i class="ti ti-check text-emerald me-1"></i> Tags de qualificação automática</li>
-            </ul>
-          </div>
-        </div>
-
-        <!-- RECURSO 3: WEBHOOKS E CAPTURA -->
-        <div class="col-md-6 col-lg-4">
-          <div class="feature-card-dark h-100">
-            <div class="p-3 bg-emerald text-dark rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 54px; height: 54px;">
-              <i class="ti ti-webhook fs-6"></i>
-            </div>
-            <h4 class="fw-bold text-white mb-2">Formulários & Captura Webhook</h4>
-            <p class="text-zinc-400 fs-2 mb-3" style="color:#A1A1AA; line-height: 1.6;">Integração nativa para entrada automática de novos contatos via Facebook Ads, Elementor, Google Ads, n8n, Make ou formulários embarcados.</p>
-            <ul class="list-unstyled text-zinc-300 fs-2 mb-0" style="color:#D4D4D8;">
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Endpoint Webhook JSON dedicado</li>
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Gerador de Código de Formulário HTML</li>
-              <li><i class="ti ti-check text-emerald me-1"></i> Atribuição automática de origem/UTM</li>
-            </ul>
-          </div>
-        </div>
-
-        <!-- RECURSO 4: RELATÓRIOS -->
-        <div class="col-md-6 col-lg-4">
-          <div class="feature-card-dark h-100">
-            <div class="p-3 bg-magenta-pill text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 54px; height: 54px;">
-              <i class="ti ti-chart-bar fs-6"></i>
-            </div>
-            <h4 class="fw-bold text-white mb-2">Relatórios & Analytics Avançado</h4>
-            <p class="text-zinc-400 fs-2 mb-3" style="color:#A1A1AA; line-height: 1.6;">Acompanhe taxas de conversão por etapa, distribuição de receita, negócios ganhos vs perdidos e desempenho individual dos vendedores.</p>
-            <ul class="list-unstyled text-zinc-300 fs-2 mb-0" style="color:#D4D4D8;">
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Gráficos interativos com ApexCharts</li>
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Filtros por período e por empresa</li>
-              <li><i class="ti ti-check text-emerald me-1"></i> Análise de motivos de perda</li>
-            </ul>
-          </div>
-        </div>
-
-        <!-- RECURSO 5: GESTÃO MULTIUSUÁRIO -->
-        <div class="col-md-6 col-lg-4">
-          <div class="feature-card-dark h-100">
-            <div class="p-3 bg-emerald text-dark rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 54px; height: 54px;">
-              <i class="ti ti-users-group fs-6"></i>
-            </div>
-            <h4 class="fw-bold text-white mb-2">Gestão de Equipes & Permissões</h4>
-            <p class="text-zinc-400 fs-2 mb-3" style="color:#A1A1AA; line-height: 1.6;">Adicione administradores e vendedores com controle estrito de permissões (Administrador Geral vs Vendedor Operacional).</p>
-            <ul class="list-unstyled text-zinc-300 fs-2 mb-0" style="color:#D4D4D8;">
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Permissões granulares de acesso</li>
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Atribuição direta de contatos</li>
-              <li><i class="ti ti-check text-emerald me-1"></i> Notificações de atividades em tempo real</li>
-            </ul>
-          </div>
-        </div>
-
-        <!-- RECURSO 6: SUPABASE CLOUD MULTI-TENANT -->
-        <div class="col-md-6 col-lg-4">
-          <div class="feature-card-dark h-100">
-            <div class="p-3 bg-magenta-pill text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 54px; height: 54px;">
-              <i class="ti ti-cloud-lock fs-6"></i>
-            </div>
-            <h4 class="fw-bold text-white mb-2">Supabase Cloud Multi-tenant</h4>
-            <p class="text-zinc-400 fs-2 mb-3" style="color:#A1A1AA; line-height: 1.6;">Arquitetura em nuvem desacoplada com PostgreSQL e segurança Row Level Security (RLS) para isolamento absoluto de dados.</p>
-            <ul class="list-unstyled text-zinc-300 fs-2 mb-0" style="color:#D4D4D8;">
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Sincronização em tempo real via WebSockets</li>
-              <li class="mb-1"><i class="ti ti-check text-emerald me-1"></i> Backup contínuo e isolamento RLS</li>
-              <li><i class="ti ti-check text-emerald me-1"></i> Suporte a domínios personalizados</li>
-            </ul>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-
-  <!-- CTA WHATSAPP SECTION -->
-  <section class="py-5 border-bottom" style="background-color: #121214; border-color: #27272A !important;">
-    <div class="container py-4">
-      <div class="row justify-content-center text-center mb-5">
-        <div class="col-lg-8">
-          <span class="badge bg-emerald text-dark fw-bold px-3 py-2 fs-2 mb-3"><i class="ti ti-brand-whatsapp me-1"></i> ATENDIMENTO DIRETO NO WHATSAPP</span>
-          <h2 class="fw-black display-6 text-white mb-3">Quer o Metrifique-se CRM na Sua Empresa?</h2>
-          <p class="text-zinc-400 fs-4 mb-4" style="color: #A1A1AA;">Fale agora com nosso especialista comercial. Configuramos o ambiente para sua empresa em minutos.</p>
-          <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Metrifique-se+CRM+e+gostaria+de+saber+mais." target="_blank" rel="noopener noreferrer" class="btn btn-emerald-lg px-5 py-3 fs-4 shadow-lg d-inline-flex align-items-center gap-2" style="background: #25D366 !important; color: #FFFFFF !important;">
-            <i class="ti ti-brand-whatsapp fs-3"></i>
-            <span>Iniciar Conversa no WhatsApp</span>
-          </a>
-          <p class="text-zinc-400 fs-2 mt-3 mb-0" style="color:#A1A1AA;"><i class="ti ti-clock me-1 text-emerald"></i> Respondemos em minutos &bull; Seg – Sex, 9h às 18h</p>
-        </div>
-      </div>
-
-      <div class="row g-4 justify-content-center">
-        <div class="col-md-4">
-          <div class="feature-card-dark text-center h-100">
-            <div class="p-3 bg-emerald text-dark rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px;">
-              <i class="ti ti-headset fs-5"></i>
-            </div>
-            <h5 class="fw-bold text-white mb-2">Onboarding Guiado</h5>
-            <p class="text-zinc-400 fs-2 mb-0" style="color:#A1A1AA;">Nosso time ajuda a estruturar suas etapas de vendas e importar sua base de contatos.</p>
-          </div>
-        </div>
-        <div class="col-md-4">
-          <div class="feature-card-dark text-center h-100">
-            <div class="p-3 bg-magenta-pill text-white rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px;">
-              <i class="ti ti-shield-check fs-5"></i>
-            </div>
-            <h5 class="fw-bold text-white mb-2">Plataforma Própria</h5>
-            <p class="text-zinc-400 fs-2 mb-0" style="color:#A1A1AA;">Ambiente seguro, veloz e otimizado para altas cargas de acessos simultâneos.</p>
-          </div>
-        </div>
-        <div class="col-md-4">
-          <div class="feature-card-dark text-center h-100">
-            <div class="p-3 bg-emerald text-dark rounded-circle d-inline-flex align-items-center justify-content-center mb-3" style="width: 56px; height: 56px;">
-              <i class="ti ti-bolt fs-5"></i>
-            </div>
-            <h5 class="fw-bold text-white mb-2">Ativação Imediata</h5>
-            <p class="text-zinc-400 fs-2 mb-0" style="color:#A1A1AA;">Do cadastro inicial à operação rodando. Processo rápido e pronto para vender.</p>
-          </div>
-        </div>
-      </div>
-    </div>
-  </section>
-
-  <!-- PLANOS E PREÇOS -->
-  <section class="py-5" id="planos" style="background-color: #18181B;">
-    <div class="container py-4">
-      <div class="text-center mb-5">
-        <h2 class="fw-black display-6 text-white mb-2">Planos & Investimento</h2>
-        <p class="text-zinc-400 fs-4" style="color:#A1A1AA;">Escolha a opção ideal para a escala do seu negócio.</p>
-      </div>
-
-      <div class="row g-4 justify-content-center">
-        <div class="col-lg-5">
-          <div class="feature-card-dark h-100 p-4">
-            <span class="badge bg-emerald text-dark fw-bold mb-3 px-3 py-2">PLANO PROFISSIONAL</span>
-            <h3 class="fw-black text-white mb-3">R$ 297 <small class="fs-3 text-zinc-400" style="color:#A1A1AA;">/mês</small></h3>
-            <p class="text-zinc-400 mb-4" style="color:#A1A1AA;">Ideal para agências de tráfego, consultorias e equipes comerciais até 10 usuários.</p>
-            
-            <ul class="list-unstyled mb-4 text-zinc-300" style="color:#D4D4D8;">
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Até 10 Usuários Comercial</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Leads & Contatos Ilimitados</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Funil Kanban Interativo</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Lead Scoring Básico</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Webhooks & Forms de Captura</li>
-            </ul>
-
-            <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Plano+Profissional+do+Metrifique-se+CRM+e+gostaria+de+contratar." target="_blank" rel="noopener noreferrer" class="btn btn-emerald-lg w-100 py-3 fw-bold d-inline-flex align-items-center justify-content-center gap-2">
-              <i class="ti ti-brand-whatsapp fs-5"></i>
-              <span>Contratar via WhatsApp</span>
+    <!-- CTA WHATSAPP SECTION -->
+    <section class="py-5 border-bottom" style="background-color: #FFFFFF; border-color: var(--mq-line) !important;">
+      <div class="container py-4">
+        <div class="row justify-content-center text-center mb-5">
+          <div class="col-lg-8">
+            <span class="badge bg-emerald fw-semibold px-3 py-2 fs-1 mb-3 rounded-pill"><i class="ti ti-brand-whatsapp me-1" aria-hidden="true"></i> ATENDIMENTO DIRETO NO WHATSAPP</span>
+            <h2 class="fw-bold display-6 mb-3" style="color: var(--mq-ink); letter-spacing: -0.025em;">Quer o Metrifique-se CRM na Sua Empresa?</h2>
+            <p class="fs-4 mb-4" style="color: var(--mq-ink-soft);">Fale agora com nosso especialista comercial. Configuramos o ambiente para sua empresa em minutos.</p>
+            <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Metrifique-se+CRM+e+gostaria+de+saber+mais." target="_blank" rel="noopener noreferrer" class="btn btn-green-pill px-5 py-3 fs-4 d-inline-flex align-items-center gap-2">
+              <i class="ti ti-brand-whatsapp fs-4" aria-hidden="true"></i>
+              <span>Iniciar Conversa no WhatsApp</span>
             </a>
+            <p class="fs-2 mt-3 mb-0" style="color: var(--mq-ink-soft);"><i class="ti ti-clock me-1 text-emerald" aria-hidden="true"></i> Respondemos em minutos &bull; Seg – Sex, 9h às 18h</p>
           </div>
         </div>
 
-        <div class="col-lg-5">
-          <div class="feature-card-dark h-100 p-4 position-relative" style="border-color: #22C55E !important;">
-            <span class="position-absolute top-0 end-0 bg-magenta-pill text-white fs-1 fw-bold px-3 py-1 rounded-bl">RECOMENDADO</span>
-            <span class="badge bg-magenta-pill text-white mb-3 px-3 py-2">PLANO ENTERPRISE</span>
-            <h3 class="fw-black text-white mb-3">R$ 597 <small class="fs-3 text-zinc-400" style="color:#A1A1AA;">/mês</small></h3>
-            <p class="text-zinc-400 mb-4" style="color:#A1A1AA;">Para operações de grande escala com suporte dedicado e alto volume de dados.</p>
-
-            <ul class="list-unstyled mb-4 text-zinc-300" style="color:#D4D4D8;">
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Usuários Ilimitados</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> CNAME Domínio Próprio</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Supabase Dedicated Database</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Automações & Lead Scoring Avançado</li>
-              <li class="mb-2"><i class="ti ti-check text-emerald me-2"></i> Suporte Prioritário VIP 24/7</li>
-            </ul>
-
-            <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Plano+Enterprise+do+Metrifique-se+CRM+e+gostaria+de+contratar." target="_blank" rel="noopener noreferrer" class="btn btn-emerald-lg w-100 py-3 fw-bold d-inline-flex align-items-center justify-content-center gap-2">
-              <i class="ti ti-brand-whatsapp fs-5"></i>
-              <span>Contratar Enterprise via WhatsApp</span>
-            </a>
+        <div class="row g-4 justify-content-center">
+          <div class="col-md-4">
+            <div class="feature-card-minimal text-center h-100">
+              <div class="icon-circle-green mx-auto mb-3"><i class="ti ti-headset fs-5" aria-hidden="true"></i></div>
+              <h5 class="fw-bold mb-2" style="color: var(--mq-ink);">Onboarding Guiado</h5>
+              <p class="fs-2 mb-0" style="color: var(--mq-ink-soft);">Nosso time ajuda a estruturar suas etapas de vendas e importar sua base de contatos.</p>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="feature-card-minimal text-center h-100">
+              <div class="icon-circle-minimal mx-auto mb-3"><i class="ti ti-shield-check fs-5" aria-hidden="true"></i></div>
+              <h5 class="fw-bold mb-2" style="color: var(--mq-ink);">Plataforma Própria</h5>
+              <p class="fs-2 mb-0" style="color: var(--mq-ink-soft);">Ambiente seguro, veloz e otimizado para altas cargas de acessos simultâneos.</p>
+            </div>
+          </div>
+          <div class="col-md-4">
+            <div class="feature-card-minimal text-center h-100">
+              <div class="icon-circle-green mx-auto mb-3"><i class="ti ti-bolt fs-5" aria-hidden="true"></i></div>
+              <h5 class="fw-bold mb-2" style="color: var(--mq-ink);">Ativação Imediata</h5>
+              <p class="fs-2 mb-0" style="color: var(--mq-ink-soft);">Do cadastro inicial à operação rodando. Processo rápido e pronto para vender.</p>
+            </div>
           </div>
         </div>
       </div>
-    </div>
-  </section>
+    </section>
+
+    <!-- PLANOS E PREÇOS -->
+    <section class="py-5" id="planos" style="background-color: var(--mq-surface-soft);">
+      <div class="container py-4">
+        <div class="text-center mb-5">
+          <h2 class="fw-bold display-6 mb-2" style="color: var(--mq-ink); letter-spacing: -0.025em;">Planos &amp; Investimento</h2>
+          <p class="fs-4" style="color: var(--mq-ink-soft);">Escolha a opção ideal para a escala do seu negócio.</p>
+        </div>
+
+        <div class="row g-4 justify-content-center">
+          <div class="col-lg-5">
+            <div class="feature-card-minimal h-100 p-4">
+              <span class="badge bg-subtle-pill fw-semibold mb-3 px-3 py-2 rounded-pill">PLANO PROFISSIONAL</span>
+              <h3 class="fw-bold mb-3" style="color: var(--mq-ink);">R$ 297 <small class="fs-3 fw-normal" style="color: var(--mq-ink-soft);">/mês</small></h3>
+              <p class="mb-4" style="color: var(--mq-ink-soft);">Ideal para agências de tráfego, consultorias e equipes comerciais até 10 usuários.</p>
+
+              <ul class="list-unstyled mb-4" style="color: var(--mq-ink);">
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Até 10 Usuários Comercial</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Leads &amp; Contatos Ilimitados</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Funil Kanban Interativo</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Lead Scoring Básico</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Webhooks &amp; Forms de Captura</li>
+              </ul>
+
+              <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Plano+Profissional+do+Metrifique-se+CRM+e+gostaria+de+contratar." target="_blank" rel="noopener noreferrer" class="btn btn-outline-minimal w-100 py-3 d-inline-flex align-items-center justify-content-center gap-2">
+                <i class="ti ti-brand-whatsapp text-emerald fs-5" aria-hidden="true"></i>
+                <span>Contratar via WhatsApp</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="col-lg-5">
+            <div class="feature-card-minimal plan-card-featured h-100 p-4 position-relative">
+              <span class="position-absolute top-0 end-0 m-3 badge bg-emerald fw-semibold px-3 py-1 rounded-pill fs-1">RECOMENDADO</span>
+              <span class="badge bg-black text-white fw-semibold mb-3 px-3 py-2 rounded-pill" style="background-color: #0D0D0D !important;">PLANO ENTERPRISE</span>
+              <h3 class="fw-bold mb-3" style="color: var(--mq-ink);">R$ 597 <small class="fs-3 fw-normal" style="color: var(--mq-ink-soft);">/mês</small></h3>
+              <p class="mb-4" style="color: var(--mq-ink-soft);">Para operações de grande escala com suporte dedicado e alto volume de dados.</p>
+
+              <ul class="list-unstyled mb-4" style="color: var(--mq-ink);">
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Usuários Ilimitados</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> CNAME Domínio Próprio</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Supabase Dedicated Database</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Automações &amp; Lead Scoring Avançado</li>
+                <li class="mb-2"><i class="ti ti-check text-emerald me-2" aria-hidden="true"></i> Suporte Prioritário VIP 24/7</li>
+              </ul>
+
+              <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Tenho+interesse+no+Plano+Enterprise+do+Metrifique-se+CRM+e+gostaria+de+contratar." target="_blank" rel="noopener noreferrer" class="btn btn-black-pill w-100 py-3 d-inline-flex align-items-center justify-content-center gap-2">
+                <i class="ti ti-brand-whatsapp text-emerald fs-5" aria-hidden="true"></i>
+                <span>Contratar Enterprise via WhatsApp</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- FOOTER -->
-  <footer class="py-5 border-top" style="background-color: #0E0E10; border-color: #27272A !important;">
+  <footer class="py-5 border-top" style="background-color: #FFFFFF; border-color: var(--mq-line) !important;">
     <div class="container">
       <div class="row g-4 align-items-center">
         <div class="col-md-6">
-          <img src="./src/assets/images/logos/logowhite.png" height="34" alt="Metrifique-se Logo" class="mb-3 d-block">
-          <p class="text-zinc-400 mb-0 fs-2" style="color:#A1A1AA;">Metrifique-se CRM — A solução definitiva para gestão de Leads, Funil Kanban e Automações Comercial.</p>
+          <img src="./src/assets/images/logos/logoblack.png" height="28" alt="Metrifique-se Logo" class="mb-3 d-block">
+          <p class="mb-0 fs-2" style="color: var(--mq-ink-soft);">Metrifique-se CRM — A solução definitiva para gestão de Leads, Funil Kanban e Automações Comercial.</p>
         </div>
         <div class="col-md-6 text-md-end">
-          <a href="./src/html/login.html" class="btn btn-outline-brand px-4 me-2">Fazer Login</a>
-          <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Gostaria+de+saber+mais+sobre+o+Metrifique-se+CRM." target="_blank" rel="noopener noreferrer" class="btn btn-emerald-lg px-4" style="background: #25D366 !important; color: #FFF !important;">
+          <a href="./src/html/login.html" class="btn btn-outline-minimal px-4 me-2" style="padding: 9px 20px !important;">Fazer Login</a>
+          <a href="https://wa.me/5548910570005?text=Ol%C3%A1%21+Gostaria+de+saber+mais+sobre+o+Metrifique-se+CRM." target="_blank" rel="noopener noreferrer" class="btn btn-green-pill px-4" style="padding: 9px 20px !important;">
             <i class="ti ti-brand-whatsapp me-1" aria-hidden="true"></i> WhatsApp
           </a>
         </div>
       </div>
-      <hr class="my-4" style="border-color: #27272A;">
-      <div class="text-center text-zinc-500 fs-2" style="color:#71717A;">
+      <hr class="my-4" style="border-color: var(--mq-line);">
+      <div class="text-center fs-2" style="color: var(--mq-ink-soft);">
         © 2026 Metrifique-se. Todos os direitos reservados.
       </div>
     </div>

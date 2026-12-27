@@ -1016,7 +1016,8 @@
     // 2. Landing page navbar (index.html)
     const landingActions = document.querySelector('nav .navbar-collapse .d-flex');
     if (landingActions) {
-      landingActions.prepend(createToggleElement('dark'));
+      const isDark = document.documentElement.getAttribute('data-fixed-theme') === 'dark';
+      landingActions.prepend(createToggleElement(isDark ? 'dark' : 'app'));
       return;
     }
 
@@ -1037,7 +1038,17 @@
 
     // 4. Auth pages (login.html)
     if (document.body) {
-      document.body.appendChild(createToggleElement('floating'));
+      const isDark = document.documentElement.getAttribute('data-fixed-theme') === 'dark';
+      const el = createToggleElement(isDark ? 'floating' : 'app');
+      if (!isDark) {
+        el.style.position = 'fixed';
+        el.style.top = '16px';
+        el.style.right = '16px';
+        el.style.zIndex = '1050';
+        el.style.background = 'rgba(255,255,255,0.92)';
+        el.style.backdropFilter = 'blur(8px)';
+      }
+      document.body.appendChild(el);
     }
   }
 
