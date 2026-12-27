@@ -144,6 +144,63 @@
       background: var(--mq-surface-elevated, var(--mq-surface, #fff));
     }
     .mq-sheet-footer .btn { height: 42px; padding: 0 18px; border-radius: 10px; font-weight: 600; }
+
+    /* Minimalist pill tabs inside the Edit Tenant sheet */
+    .mq-sheet-tabs {
+      display: flex;
+      gap: 4px;
+      padding: 4px;
+      margin: 12px 24px 0;
+      border-radius: 999px;
+      background: var(--mq-surface-subtle, #F7F7F8);
+      border: 1px solid var(--mq-border, #E5E5E5);
+    }
+    .mq-sheet-tab {
+      flex: 1;
+      height: 34px;
+      border: 0;
+      border-radius: 999px;
+      background: transparent;
+      color: var(--mq-muted, #5F6368);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      transition: background-color .15s ease, color .15s ease;
+    }
+    .mq-sheet-tab.active {
+      background: var(--mq-surface, #FFFFFF);
+      color: var(--mq-heading, #0D0D0D);
+      box-shadow: 0 1px 3px rgba(13, 13, 13, .08);
+    }
+    .mq-pay-stat {
+      padding: 12px 14px;
+      border-radius: 14px;
+      border: 1px solid var(--mq-border, #E5E5E5);
+      background: var(--mq-surface-subtle, #F7F7F8);
+    }
+    .mq-pay-stat-label { font-size: 11px; font-weight: 600; color: var(--mq-muted, #5F6368); text-transform: uppercase; letter-spacing: .04em; }
+    .mq-pay-stat-value { font-size: 17px; font-weight: 700; color: var(--mq-heading, #0D0D0D); margin-top: 2px; }
+    .mq-pay-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--mq-border, #E5E5E5);
+    }
+    .mq-pay-row:last-child { border-bottom: 0; }
+    .mq-pay-meta { font-size: 12px; color: var(--mq-muted, #5F6368); }
+    .mq-pay-amount { font-size: 14px; font-weight: 700; color: var(--mq-heading, #0D0D0D); white-space: nowrap; }
+    .mq-pay-kv {
+      display: flex; justify-content: space-between; gap: 12px;
+      font-size: 13px; padding: 6px 0;
+    }
+    .mq-pay-kv span:first-child { color: var(--mq-muted, #5F6368); }
+    .mq-pay-kv span:last-child { color: var(--mq-heading, #0D0D0D); font-weight: 600; text-align: right; word-break: break-all; }
   </style>
   
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
@@ -264,13 +321,13 @@
       <main id="main-content" class="container-fluid pt-3" tabindex="-1">
         
         <!-- BANNER DE MODO DE INSPEÇÃO (QUANDO ALTERNADO) -->
-        <div id="inspection-mode-banner" class="alert alert-warning d-none shadow-sm border-warning mb-4">
-          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <div>
-              <strong class="text-dark"><i class="ti ti-eye me-1" aria-hidden="true"></i> Modo de Inspeção Ativo:</strong>
-              Você está visualizando os dados isolados da empresa <span id="inspection-tenant-name" class="badge bg-dark text-white ms-1">---</span>
+        <div id="inspection-mode-banner" class="d-none mb-3 py-2 px-3 rounded-3" style="background: var(--mq-surface-subtle, #F7F7F8); border: 1px solid var(--mq-border, #E5E5E5); color: var(--mq-text, #171717);">
+          <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 fs-2">
+            <div class="d-flex align-items-center gap-2">
+              <span style="width: 8px; height: 8px; border-radius: 999px; background: #16A34A; display: inline-block; flex-shrink: 0;" aria-hidden="true"></span>
+              <span>Modo de Inspeção Ativo: visualizando <strong id="inspection-tenant-name">---</strong></span>
             </div>
-            <button type="button" class="btn btn-sm btn-dark" onclick="window.adminTenantsManager.resetToMasterContext()">
+            <button type="button" class="btn btn-sm rounded-pill fw-semibold px-3 py-1" style="background: #0D0D0D; color: #FFFFFF; border: 0;" onclick="window.adminTenantsManager.resetToMasterContext()">
               <i class="ti ti-arrow-left me-1" aria-hidden="true"></i> Voltar ao Master Admin
             </button>
           </div>
@@ -328,12 +385,12 @@
           </div>
 
           <div class="col-sm-6 col-xl-3 mb-4">
-            <div class="card bg-white shadow-sm border-0 h-100 border-start border-4 border-warning">
+            <div class="card bg-white h-100">
               <div class="card-body p-4">
                 <div class="d-flex align-items-center justify-content-between mb-3">
-                  <span class="fw-semibold text-warning">A Vencer (7 Dias)</span>
-                  <div class="p-2 bg-light-warning text-warning rounded-circle">
-                    <i class="ti ti-clock-filled fs-6"></i>
+                  <span class="fw-semibold text-muted">A Vencer (7 Dias)</span>
+                  <div class="p-2 bg-light text-dark rounded-circle">
+                    <i class="ti ti-clock fs-6"></i>
                   </div>
                 </div>
                 <h2 class="fw-bold mb-1 text-dark" id="kpi-due-soon-count">0</h2>
@@ -343,15 +400,15 @@
           </div>
 
           <div class="col-sm-6 col-xl-3 mb-4">
-            <div class="card bg-white shadow-sm border-0 h-100 border-start border-4 border-danger">
+            <div class="card bg-white h-100">
               <div class="card-body p-4">
                 <div class="d-flex align-items-center justify-content-between mb-3">
-                  <span class="fw-semibold text-danger">Suspensos / Em Atraso</span>
+                  <span class="fw-semibold text-muted">Suspensos / Em Atraso</span>
                   <div class="p-2 bg-light-danger text-danger rounded-circle">
                     <i class="ti ti-alert-circle fs-6"></i>
                   </div>
                 </div>
-                <h2 class="fw-bold mb-1 text-danger" id="kpi-overdue-count">0</h2>
+                <h2 class="fw-bold mb-1 text-dark" id="kpi-overdue-count">0</h2>
                 <span class="text-muted fs-2">Acesso bloqueado na plataforma</span>
               </div>
             </div>
@@ -502,7 +559,16 @@
         </button>
       </header>
 
-      <div class="mq-sheet-body">
+      <div class="mq-sheet-tabs" role="tablist" aria-label="Seções da empresa">
+        <button type="button" class="mq-sheet-tab active" data-sheet-tab="details" role="tab" aria-selected="true">
+          <i class="ti ti-building" aria-hidden="true"></i> Empresa
+        </button>
+        <button type="button" class="mq-sheet-tab" data-sheet-tab="payments" role="tab" aria-selected="false">
+          <i class="ti ti-credit-card" aria-hidden="true"></i> Pagamentos
+        </button>
+      </div>
+
+      <div class="mq-sheet-body" data-sheet-panel="details">
         <section class="mq-sheet-section" aria-labelledby="sheet-sec-company">
           <h3 id="sheet-sec-company" class="mq-sheet-section-title"><i class="ti ti-building" aria-hidden="true"></i> Dados da empresa</h3>
           <div class="mb-3">
@@ -538,7 +604,7 @@
               <label for="edit-tenant-status" class="form-label">Status do acesso *</label>
               <select id="edit-tenant-status" class="form-select" required>
                 <option value="active">Ativo (liberado)</option>
-                <option value="pending_payment">Aguardando pagamento (bloqueado)</option>
+                <option value="pending_payment">Aguardando pagamento</option>
                 <option value="suspended">Suspenso (bloqueado)</option>
               </select>
             </div>
@@ -570,9 +636,21 @@
         </section>
       </div>
 
+      <div class="mq-sheet-body d-none" data-sheet-panel="payments" id="edit-tenant-payments-panel">
+        <div class="d-flex align-items-center justify-content-between py-2 mb-2">
+          <span class="mq-sheet-section-title mb-0"><i class="ti ti-receipt" aria-hidden="true"></i> Resumo financeiro</span>
+          <button type="button" class="btn btn-sm btn-light rounded-pill px-3" id="btn-refresh-payments">
+            <i class="ti ti-refresh me-1" aria-hidden="true"></i> Atualizar
+          </button>
+        </div>
+        <div id="tenant-payments-content">
+          <div class="text-center text-muted py-5 fs-2">Selecione a aba para carregar os pagamentos.</div>
+        </div>
+      </div>
+
       <footer class="mq-sheet-footer">
-        <button type="button" class="btn btn-light" data-sheet-close>Cancelar</button>
-        <button type="submit" class="btn btn-primary px-4">Salvar alterações</button>
+        <button type="button" class="btn btn-light" data-sheet-close id="edit-tenant-cancel-btn">Cancelar</button>
+        <button type="submit" class="btn btn-primary px-4" id="edit-tenant-save-btn">Salvar alterações</button>
       </footer>
     </form>
   </dialog>
@@ -1017,6 +1095,16 @@
           sheet.querySelectorAll('[data-sheet-close]').forEach(btn =>
             btn.addEventListener('click', () => this.closeEditSheet())
           );
+          sheet.querySelectorAll('[data-sheet-tab]').forEach(tabBtn =>
+            tabBtn.addEventListener('click', () => this.switchSheetTab(tabBtn.dataset.sheetTab))
+          );
+          const refreshBtn = document.getElementById('btn-refresh-payments');
+          if (refreshBtn) {
+            refreshBtn.addEventListener('click', () => {
+              const tid = document.getElementById('edit-tenant-id').value;
+              if (tid) this.loadTenantPayments(tid, true);
+            });
+          }
           // Fallback de light-dismiss para navegadores sem suporte a closedby (ex.: Safari)
           if (!('closedBy' in HTMLDialogElement.prototype)) {
             sheet.addEventListener('click', (event) => {
@@ -1029,8 +1117,155 @@
           }
         }
 
+        // Always open fast on the Empresa tab (Payments loads lazily on click)
+        this.switchSheetTab('details');
         if (!sheet.open) sheet.showModal();
-        sheet.querySelector('.mq-sheet-body')?.scrollTo({ top: 0 });
+        sheet.querySelector('[data-sheet-panel="details"]')?.scrollTo({ top: 0 });
+      }
+
+      switchSheetTab(tabName) {
+        const sheet = document.getElementById('editTenantSheet');
+        if (!sheet) return;
+        const isPayments = tabName === 'payments';
+
+        sheet.querySelectorAll('[data-sheet-tab]').forEach(btn => {
+          const active = btn.dataset.sheetTab === tabName;
+          btn.classList.toggle('active', active);
+          btn.setAttribute('aria-selected', String(active));
+        });
+        sheet.querySelectorAll('[data-sheet-panel]').forEach(panel => {
+          panel.classList.toggle('d-none', panel.dataset.sheetPanel !== tabName);
+        });
+
+        const saveBtn = document.getElementById('edit-tenant-save-btn');
+        const cancelBtn = document.getElementById('edit-tenant-cancel-btn');
+        if (saveBtn) saveBtn.classList.toggle('d-none', isPayments);
+        if (cancelBtn) cancelBtn.textContent = isPayments ? 'Fechar' : 'Cancelar';
+
+        if (isPayments) {
+          const tid = document.getElementById('edit-tenant-id').value;
+          if (tid) this.loadTenantPayments(tid, false);
+        }
+      }
+
+      async loadTenantPayments(tenantId, forceRefresh = false) {
+        const container = document.getElementById('tenant-payments-content');
+        if (!container) return;
+        if (!this._paymentsCache) this._paymentsCache = new Map();
+
+        if (!forceRefresh && this._paymentsCache.has(tenantId)) {
+          this.renderTenantPayments(this._paymentsCache.get(tenantId));
+          return;
+        }
+
+        container.innerHTML = `
+          <div class="d-flex align-items-center justify-content-center gap-2 text-muted py-5 fs-2">
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+            <span>Carregando histórico...</span>
+          </div>`;
+
+        try {
+          const res = await fetch(`/api/billing/history?tenant_id=${encodeURIComponent(tenantId)}`, { cache: 'no-store' });
+          const data = await res.json();
+          if (!res.ok || !data.success) {
+            throw new Error(data.error || 'Não foi possível carregar os pagamentos.');
+          }
+          this._paymentsCache.set(tenantId, data);
+          this.renderTenantPayments(data);
+        } catch (err) {
+          const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
+          container.innerHTML = `<div class="alert alert-danger fs-2 mb-0">${esc(err.message || 'Erro ao buscar pagamentos.')}</div>`;
+        }
+      }
+
+      renderTenantPayments(data) {
+        const container = document.getElementById('tenant-payments-content');
+        if (!container) return;
+        const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (v => String(v ?? ''));
+        const t = data.tenant || {};
+        const sub = data.subscription || null;
+        const payments = Array.isArray(data.payments) ? data.payments : [];
+        const totalPaid = Number(data.totals?.total_paid || 0);
+        const approvedCount = Number(data.totals?.approved_count || 0);
+
+        const formatBRL = (v) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+        const formatDate = (iso) => {
+          if (!iso) return '—';
+          const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
+          return Number.isNaN(d.getTime()) ? '—' : d.toLocaleDateString('pt-BR');
+        };
+
+        const modeLabel = t.billing_mode === 'recurring'
+          ? 'Recorrente (cartão)'
+          : t.billing_mode === 'monthly'
+            ? 'Mensal (Pix / cartão)'
+            : 'Manual / não definido';
+
+        const statusBadge = (st) => {
+          const map = {
+            approved: ['bg-light-success text-success', 'Aprovado'],
+            authorized: ['bg-light-success text-success', 'Ativa'],
+            pending: ['bg-light-warning text-warning', 'Pendente'],
+            in_process: ['bg-light-warning text-warning', 'Em análise'],
+            rejected: ['bg-light-danger text-danger', 'Recusado'],
+            cancelled: ['bg-light-danger text-danger', 'Cancelado'],
+            paused: ['bg-light-warning text-warning', 'Pausada'],
+            refunded: ['bg-light text-muted', 'Estornado']
+          };
+          const [cls, label] = map[st] || ['bg-light text-muted', st || '—'];
+          return `<span class="badge ${cls} px-2 py-1 fs-1 fw-semibold">${esc(label)}</span>`;
+        };
+
+        const paymentsHtml = payments.length === 0
+          ? `<div class="text-center py-4 px-3 rounded-3 border bg-light fs-2 text-muted">
+               <i class="ti ti-receipt-off d-block fs-6 mb-1 opacity-50" aria-hidden="true"></i>
+               Nenhum pagamento registrado no Mercado Pago para esta empresa ainda.
+             </div>`
+          : payments.map(p => `
+              <div class="mq-pay-row">
+                <div class="min-w-0">
+                  <div class="fw-semibold fs-2 text-dark text-truncate">${esc(p.method)}${p.installments > 1 ? ` · ${p.installments}x` : ''}</div>
+                  <div class="mq-pay-meta">${esc(formatDate(p.date))} · ID ${esc(p.id)}</div>
+                </div>
+                <div class="text-end flex-shrink-0">
+                  <div class="mq-pay-amount">${esc(formatBRL(p.amount))}</div>
+                  <div class="mt-1">${statusBadge(p.status)}</div>
+                </div>
+              </div>
+            `).join('');
+
+        container.innerHTML = `
+          <div class="row g-2 mb-3">
+            <div class="col-6">
+              <div class="mq-pay-stat">
+                <div class="mq-pay-stat-label">Total pago</div>
+                <div class="mq-pay-stat-value">${esc(formatBRL(totalPaid))}</div>
+                <div class="mq-pay-meta mt-1">${approvedCount} pagamento(s) aprovado(s)</div>
+              </div>
+            </div>
+            <div class="col-6">
+              <div class="mq-pay-stat">
+                <div class="mq-pay-stat-label">Modalidade</div>
+                <div class="fw-bold fs-2 text-dark mt-1">${esc(modeLabel)}</div>
+                <div class="mq-pay-meta mt-1">Venc.: ${esc(formatDate(t.next_billing_date))}</div>
+              </div>
+            </div>
+          </div>
+
+          <section class="mq-sheet-section pt-2">
+            <h3 class="mq-sheet-section-title mb-2"><i class="ti ti-info-circle" aria-hidden="true"></i> Cobrança atual</h3>
+            <div class="mq-pay-kv"><span>Plano</span><span>${esc(t.plan || '—')} (${esc(formatBRL(t.monthly_price))}/mês)</span></div>
+            <div class="mq-pay-kv"><span>Status</span><span>${esc(t.status === 'active' ? 'Ativo' : t.status === 'pending_payment' ? 'Aguardando pagamento' : 'Suspenso')}</span></div>
+            ${sub ? `<div class="mq-pay-kv"><span>Assinatura MP</span><span>${statusBadge(sub.status)} <span class="ms-1 font-monospace">${esc(sub.id)}</span></span></div>` : ''}
+            ${t.mp_last_payment_id ? `<div class="mq-pay-kv"><span>Último pagamento</span><span class="font-monospace">${esc(t.mp_last_payment_id)}</span></div>` : ''}
+            ${t.billing_phone ? `<div class="mq-pay-kv"><span>WhatsApp</span><span>${esc(t.billing_phone)}</span></div>` : ''}
+          </section>
+
+          <section class="mq-sheet-section">
+            <h3 class="mq-sheet-section-title mb-2"><i class="ti ti-history" aria-hidden="true"></i> Histórico (${payments.length})</h3>
+            ${paymentsHtml}
+          </section>
+        `;
       }
 
       closeEditSheet() {

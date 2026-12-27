@@ -360,13 +360,14 @@ class WhitelabelThemeEngine {
     const esc = window.mqSecurity ? window.mqSecurity.escapeHtml : (s) => String(s || '');
     const banner = document.createElement('div');
     banner.id = 'global-inspection-banner';
-    banner.className = 'alert alert-warning mb-0 py-2 px-3 rounded-0 border-0 border-bottom border-warning d-flex align-items-center justify-content-between text-dark fs-2 fw-semibold shadow-sm';
-    banner.style.zIndex = '1040';
+    banner.className = 'mb-3 py-2 px-3 rounded-3 d-flex align-items-center justify-content-between flex-wrap gap-2 fs-2';
+    banner.style.cssText = 'z-index: 1040; background: var(--mq-surface-subtle, #F7F7F8); border: 1px solid var(--mq-border, #E5E5E5); color: var(--mq-text, #171717);';
     banner.innerHTML = `
-      <div>
-        <i class="ti ti-eye me-1" aria-hidden="true"></i> Modo Inspeção Super Admin: Você está visualizando os dados da empresa <strong>${esc(tenant ? tenant.name : 'Cliente')}</strong>
+      <div class="d-flex align-items-center gap-2">
+        <span style="width: 8px; height: 8px; border-radius: 999px; background: #16A34A; display: inline-block; flex-shrink: 0;" aria-hidden="true"></span>
+        <span>Modo Inspeção Super Admin: visualizando <strong>${esc(tenant ? tenant.name : 'Cliente')}</strong></span>
       </div>
-      <button type="button" class="btn btn-sm btn-dark fw-bold px-3 py-1" onclick="window.crmStore.switchActiveTenant('tenant-demo-001'); window.location.reload();">
+      <button type="button" class="btn btn-sm rounded-pill fw-semibold px-3 py-1" style="background: #0D0D0D; color: #FFFFFF; border: 0;" onclick="window.crmStore.switchActiveTenant('tenant-demo-001'); window.location.reload();">
         <i class="ti ti-arrow-left me-1" aria-hidden="true"></i> Voltar ao Master Admin
       </button>
     `;
