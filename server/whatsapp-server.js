@@ -12,6 +12,7 @@ const path = require('path');
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, fetchLatestBaileysVersion, downloadMediaMessage } = require('@whiskeysockets/baileys');
 const pino = require('pino');
 const QRCode = require('qrcode');
+const { buildCentralWebhookPayload, dispatchCentralWebhook } = require('./central-webhook');
 
 const PORT = Number(process.env.WHATSAPP_PORT) || 8006;
 const DATA_DIR = process.env.WHATSAPP_DATA_DIR
@@ -23,6 +24,8 @@ const CHATS_CACHE_DIR = path.join(DATA_DIR, '.whatsapp_chats');
 const MEDIA_CACHE_DIR = path.join(DATA_DIR, '.whatsapp_media');
 const API_KEY = (process.env.WHATSAPP_API_KEY || '').trim();
 const WEBHOOK_URL = (process.env.WEBHOOK_URL || '').trim();
+const CENTRAL_WEBHOOK_URL = (process.env.CENTRAL_WEBHOOK_URL || '').trim();
+const AI_WEBHOOK_SECRET = (process.env.AI_WEBHOOK_SECRET || '').trim();
 const ALLOWED_ORIGINS = (process.env.WHATSAPP_ALLOWED_ORIGINS || '*')
   .split(',')
   .map(s => s.trim())
@@ -1705,13 +1708,30 @@ async function startWhatsApp(rawAccountId = 'default', label = '', rawTenantId =
       }
     });
 
-    sock.ev.on('messages.upsert', async ({ messages }) => {
+    sock.ev.on('messages.upsert', async ({ messages, type }) => {
       if (!messages || messages.length === 0) return;
 
       let touched = false;
       for (const m of messages) {
         const changed = await upsertMessageIntoChat(inst, m, { fromHistory: false });
         if (changed) touched = true;
+
+        if (CENTRAL_WEBHOOK_URL && type === 'notify') {
+          const chat = m?.key?.remoteJid ? inst.chatsMap?.get(m.key.remoteJid) : null;
+          const payload = buildCentralWebhookPayload({
+            accountId: inst.accountId,
+            accountLabel: inst.label,
+            msg: m,
+            pnJid: chat?.pnJid || ''
+          });
+          if (payload) {
+            dispatchCentralWebhook({
+              url: CENTRAL_WEBHOOK_URL,
+              secret: AI_WEBHOOK_SECRET,
+              payload
+            });
+          }
+        }
       }
 
       if (touched) {

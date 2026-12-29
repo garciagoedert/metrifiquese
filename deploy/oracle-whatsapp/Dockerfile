@@ -9,6 +9,7 @@ COPY deploy/oracle-whatsapp/package.json ./package.json
 RUN npm install --omit=dev --no-audit --no-fund && npm cache clean --force
 
 COPY server/whatsapp-server.js ./server/whatsapp-server.js
+COPY server/central-webhook.js ./server/central-webhook.js
 
 RUN mkdir -p /data && chown -R node:node /app /data
 
