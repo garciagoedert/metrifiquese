@@ -63,7 +63,7 @@ module.exports = async function handler(req, res) {
         tenant: summary,
         subscription: null,
         payments: [],
-        totals: { total_paid: 0, approved_count: 0 }
+        totals: { total_paid: 0, total_paid_by_currency: {}, approved_count: 0 }
       }));
     }
 
@@ -155,14 +155,30 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    let totalPaid = 0;
+    // Both supported billing currencies (BRL and USD) use cents.
+    // Never add values across currencies or imply an exchange rate.
+    const paidCentsByCurrency = new Map();
     let approvedCount = 0;
     for (const p of payments) {
-      if (p.status === 'approved') {
-        totalPaid += p.amount;
-        approvedCount += 1;
-      }
+      if (p.status !== 'approved') continue;
+      approvedCount += 1;
+      const currency = String(p.currency || '').trim().toUpperCase();
+      const key = /^[A-Z]{3}$/.test(currency) ? currency : 'UNKNOWN';
+      const cents = p.amount == null ? NaN : Math.round(Number(p.amount) * 100);
+      const previous = paidCentsByCurrency.has(key) ? paidCentsByCurrency.get(key) : 0;
+      const next = previous === null || !Number.isSafeInteger(cents) ? null : previous + cents;
+      paidCentsByCurrency.set(key, Number.isSafeInteger(next) ? next : null);
     }
+    const totalsByCurrency = Object.fromEntries(
+      [...paidCentsByCurrency.entries()].map(([code, cents]) => [code, cents === null ? null : cents / 100])
+    );
+    // Retain the old field for BRL-only readers. For any other currency,
+    // a BRL-formatted scalar is unsafe; clients must use the grouped values.
+    const totalPaid = paidCentsByCurrency.size === 0
+      ? 0
+      : paidCentsByCurrency.size === 1 && paidCentsByCurrency.has('BRL')
+        ? totalsByCurrency.BRL
+        : null;
 
     return res.end(JSON.stringify({
       success: true,
@@ -173,6 +189,7 @@ module.exports = async function handler(req, res) {
       payments,
       totals: {
         total_paid: totalPaid,
+        total_paid_by_currency: totalsByCurrency,
         approved_count: approvedCount
       }
     }));
