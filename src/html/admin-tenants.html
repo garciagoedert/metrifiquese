@@ -1213,17 +1213,46 @@
         const t = data.tenant || {};
         const sub = data.subscription || null;
         const payments = Array.isArray(data.payments) ? data.payments : [];
-        const totalPaid = Number(data.totals?.total_paid || 0);
-        const approvedCount = Number(data.totals?.approved_count || 0);
+        // The grouped totals are authoritative. During a rolling deployment,
+        // derive them from the history rows if an older API is still serving.
+        // Do not use its legacy mixed-currency scalar.
+        const approvedPayments = payments.filter(p => p.status === 'approved');
+        const approvedCount = Number(data.totals?.approved_count ?? approvedPayments.length);
+        const serverTotals = data.totals?.total_paid_by_currency;
+        let paidByCurrency;
+        if (serverTotals && typeof serverTotals === 'object' && !Array.isArray(serverTotals)) {
+          paidByCurrency = Object.entries(serverTotals);
+        } else {
+          const centsByCurrency = new Map();
+          for (const p of approvedPayments) {
+            const raw = String(p.currency || '').trim().toUpperCase();
+            const key = /^[A-Z]{3}$/.test(raw) ? raw : 'UNKNOWN';
+            const cents = p.amount == null ? NaN : Math.round(Number(p.amount) * 100);
+            const previous = centsByCurrency.has(key) ? centsByCurrency.get(key) : 0;
+            const next = previous === null || !Number.isSafeInteger(cents) ? null : previous + cents;
+            centsByCurrency.set(key, Number.isSafeInteger(next) ? next : null);
+          }
+          paidByCurrency = [...centsByCurrency].map(([code, cents]) => [code, cents === null ? null : cents / 100]);
+        }
+        paidByCurrency.sort(([a], [b]) => a === b ? 0 : a === 'BRL' ? -1 : b === 'BRL' ? 1 : a.localeCompare(b));
 
         const formatMoney = (v, currency = 'BRL') => {
           const cur = String(currency || 'BRL').toUpperCase();
+          if (v == null || !Number.isFinite(Number(v))) return '—';
+          const num = Number(v);
           if (cur === 'USD') {
-            return `US$ ${Number(v || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+            return `US$ ${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
           }
-          return `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          if (cur === 'BRL') {
+            return `R$ ${num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+          }
+          if (!/^[A-Z]{3}$/.test(cur)) return 'Moeda não identificada';
+          return `${cur} ${num.toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
         };
         const formatBRL = (v) => formatMoney(v, 'BRL');
+        const totalsHtml = paidByCurrency.length
+          ? paidByCurrency.map(([currency, amount]) => `<div class="text-break">${esc(formatMoney(amount, currency))}</div>`).join('')
+          : '<div>—</div>';
         const formatDate = (iso) => {
           if (!iso) return '—';
           const d = new Date(iso.length === 10 ? `${iso}T12:00:00` : iso);
@@ -1277,7 +1306,7 @@
             <div class="col-6">
               <div class="mq-pay-stat">
                 <div class="mq-pay-stat-label">Total pago</div>
-                <div class="mq-pay-stat-value">${esc(formatBRL(totalPaid))}</div>
+                <div class="mq-pay-stat-value">${totalsHtml}</div>
                 <div class="mq-pay-meta mt-1">${approvedCount} pagamento(s) aprovado(s)</div>
               </div>
             </div>
